@@ -82,7 +82,7 @@ test('no old product name appears in the shipped Roost runtime or public app', (
           if (['locales', 'fonts', 'icons', 'views'].includes(entry.name)) continue;
           walk(full);
         } else if (/\.(js|css|html|webmanifest)$/.test(entry.name)) {
-          const text = readFileSync(fileURLToPath(full), 'utf8');
+          const text = readFileSync(full, 'utf8');
           if (/Yuvomi/i.test(text)) findings.push(`${root.pathname}${entry.name}`);
         }
       }

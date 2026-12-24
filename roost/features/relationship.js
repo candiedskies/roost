@@ -361,7 +361,7 @@ export function registerRelationshipRoutes(router) {
     return { data: publicGoal(ctx.db.prepare('SELECT * FROM goals WHERE id = ?').get(Number(info.lastInsertRowid))) };
   });
 
-  router.patch('/api/v1/relationship/goals/:id/progress', (ctx) => {
+  router.post('/api/v1/relationship/goals/:id/progress', (ctx) => {
     requireUser(ctx);
     requireModule(ctx, 'goals');
     const current = ctx.db.prepare('SELECT * FROM goals WHERE id = ?').get(Number(ctx.params.id));

@@ -37,7 +37,7 @@ test('four residents, rent + three utilities + one subscription: net is exact an
     assert.equal(statement.period, '2026-06');
     assert.equal(statement.members.length, 4);
     const net = Object.fromEntries(statement.members.map((member) => [member.user_id, member.net_cents]));
-    assert.equal(net[byName.owner.id], 148500, 'owner paid 2020.00 and owes 5.35');
+    assert.equal(net[byName.owner.id], 148500, 'owner paid 2020.00 and owes 535.00');
     assert.equal(net[byName.alice.id], -49500);
     assert.equal(net[byName.bob.id], -49500);
     assert.equal(net[byName.cara.id], -49500);
@@ -48,7 +48,9 @@ test('four residents, rent + three utilities + one subscription: net is exact an
     }
     const ownerStatement = statement.members.find((member) => member.user_id === byName.owner.id);
     assert.ok(ownerStatement.lines.some((line) => line.type === 'paid' && line.amount_cents === 200000));
-    assert.ok(ownerStatement.lines.some((line) => line.type === 'charge' && line.bill_name === 'Rent' && line.amount_cents === -53500));
+    const charges = ownerStatement.lines.filter((line) => line.type === 'charge');
+    assert.equal(charges.find((line) => line.bill_name === 'Rent')?.amount_cents, -50000);
+    assert.equal(charges.reduce((sum, line) => sum + line.amount_cents, 0), -53500);
   } finally {
     await server.close();
   }
