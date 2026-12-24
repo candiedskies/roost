@@ -19,8 +19,7 @@ test('chore weights, completion history and fairness shares reconcile without ra
     } }), 200, 'create second chore').data;
 
     const done = await member.post(`/api/v1/chores/${dishes.id}/complete`, { body: {} });
-    assertStatus(done, 200, 'complete dishes');
-    assert.equal(done.data.points, 5);
+    assert.equal(assertStatus(done, 200, 'complete dishes').data.points, 5);
     assertStatus(await owner.post(`/api/v1/chores/${bins.id}/complete`, { body: {} }), 200, 'complete bins');
 
     const history = assertStatus(await owner.get('/api/v1/chores/completions'), 200).data;
@@ -65,7 +64,8 @@ test('chore swap requests wait for the other person and move the chore only when
     const proposed = await member.post(`/api/v1/chores/${chore.id}/swaps`, { body: { to_user_id: byName.owner.id } });
     const swap = assertStatus(proposed, 200, 'propose swap').data;
     assert.equal(swap.status, 'proposed');
-    assertStatus(await owner.post(`/api/v1/chores/${chore.id}/swaps`, { body: { to_user_id: byName.owner.id } }), 409, 'one pending swap');
+    assertStatus(await owner.post(`/api/v1/chores/${chore.id}/swaps`, { body: { to_user_id: byName.sam.id } }), 403, 'only the assignee can propose');
+    assertStatus(await member.post(`/api/v1/chores/${chore.id}/swaps`, { body: { to_user_id: byName.owner.id } }), 409, 'one pending swap');
     const accepted = await owner.post(`/api/v1/chores/swaps/${swap.id}/accept`, { body: {} });
     assertStatus(accepted, 200, 'accept swap');
     const chores = assertStatus(await owner.get('/api/v1/chores'), 200).data;

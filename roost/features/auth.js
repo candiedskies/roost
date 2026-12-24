@@ -92,7 +92,7 @@ export function registerAuthRoutes(router) {
     return { data: { ok: true } };
   });
 
-  router.post('/api/v1/bootstrap', async (ctx) => {
+  router.post('/api/v1/auth/bootstrap', async (ctx) => {
     if (ctx.body?.token && typeof ctx.body.token !== 'string') throw new HttpError(400, 'A bootstrap token is required.', 'bootstrap_invalid');
     const token = String(ctx.body?.token || '');
     const payload = verifyBootstrapToken(token);

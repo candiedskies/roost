@@ -198,7 +198,7 @@ export function createApp({ db, publicDir = DEFAULT_PUBLIC_DIR } = {}) {
     if (!match) return sendJson(res, 404, { error: 'API route not found.', code: 404 }, headers);
 
     try {
-      const isBootstrap = pathname === '/api/v1/bootstrap' && method === 'POST';
+      const isBootstrap = pathname === '/api/v1/auth/bootstrap' && method === 'POST';
       if (method !== 'GET' && method !== 'HEAD' && !isBootstrap) requireCsrf(req);
       if (isSuspended() && method !== 'GET' && method !== 'HEAD' && !isBootstrap && !['/api/v1/auth/login', '/api/v1/auth/logout'].includes(pathname)) {
         throw new HttpError(402, 'Your household is read-only until the subscription is active again. Export still works.', 'subscription_suspended');
