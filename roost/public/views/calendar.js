@@ -5,11 +5,13 @@ import {
 } from '/ui.js';
 
 function eventRow(event, ctx) {
-  const past = new Date(event.starts_at).getTime() < Date.now();
+  const date = new Date(event.starts_at);
+  const day = event.all_day ? event.starts_at : new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const past = new Date(event.ends_at || event.starts_at).getTime() + (event.all_day ? 86400000 : 0) < Date.now();
   return h('article', { class: 'item-row' },
     h('div', { class: 'event-date', 'aria-hidden': 'true' },
-      h('span', { class: 'event-date__month' }, monthShort(event.starts_at.slice(0, 10))),
-      h('span', { class: 'event-date__day' }, dayNumber(event.starts_at.slice(0, 10)))),
+      h('span', { class: 'event-date__month' }, monthShort(day)),
+      h('span', { class: 'event-date__day' }, dayNumber(day))),
     h('div', { class: 'item-row__main' },
       h('div', { class: 'cluster' },
         h('p', { class: 'item-row__title' }, event.title),
@@ -55,9 +57,17 @@ function eventDialog(ctx, event = null) {
   const ends = h('input', { class: 'input', type: event?.all_day ? 'date' : 'datetime-local' });
   switchDateInput(starts, Boolean(event?.all_day), event?.starts_at || new Date().toISOString().slice(0, 16));
   if (event?.ends_at) switchDateInput(ends, Boolean(event.all_day), event.ends_at);
+  if (event && !event.all_day) {
+    const localTime = value => {
+      const date = new Date(value);
+      return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    };
+    starts.value = localTime(event.starts_at);
+    if (event.ends_at) ends.value = localTime(event.ends_at);
+  }
   allDay.addEventListener('change', () => {
     switchDateInput(starts, allDay.checked, starts.value);
-    if (ends.value) switchDateInput(ends, allDay.checked, ends.value);
+    switchDateInput(ends, allDay.checked, ends.value);
   });
   const notes = h('textarea', { class: 'textarea', maxlength: 2000, placeholder: 'Anything the house should know…' }, event?.notes || '');
   const form = h('form', { class: 'form', novalidate: true },
@@ -79,7 +89,9 @@ function eventDialog(ctx, event = null) {
     setBusy(submit, true);
     const body = {
       title: title.value.trim(), all_day: allDay.checked,
-      starts_at: starts.value, ends_at: ends.value || null, notes: notes.value.trim() || null,
+      starts_at: !allDay.checked && starts.value ? new Date(starts.value).toISOString() : starts.value,
+      ends_at: !allDay.checked && ends.value ? new Date(ends.value).toISOString() : ends.value || null,
+      notes: notes.value.trim() || null,
     };
     try {
       if (event) await ctx.app.api(`/calendar/${event.id}`, { method: 'PATCH', body });

@@ -24,27 +24,32 @@ function fairnessWindowCard(window, t) {
 
 function choreRow(chore, ctx, members) {
   const isMine = Number(chore.assigned_user_id) === Number(ctx.state.session.user.id);
+  const order = [...members].sort((a, b) => a.id - b.id);
+  const next = order.find(member => member.id > chore.assigned_user_id) || order[0];
   return h('article', { class: 'chore-row' },
     h('div', { class: 'chore-row__main' },
       h('p', { class: 'chore-row__title' }, chore.title),
       h('div', { class: 'cluster' },
         h('span', { class: 'chip' }, `${chore.points} ${chore.points === 1 ? 'point' : 'points'}`),
         h('span', { class: 'chip chip--moss' }, CADENCE[chore.cadence] || chore.cadence),
-        h('span', { class: 'chip' }, chore.assigned_name || 'Unassigned')),
+        h('span', { class: 'chip' }, chore.assigned_name || 'Unassigned'),
+        chore.rotating ? h('span', { class: 'chip chip--gold' }, order.length > 1 ? `Next: ${next.display_name}` : 'Rotation on') : null),
       h('p', { class: 'chore-row__meta' }, chore.last_completed_at ? `Last completed ${formatDay(chore.last_completed_at.slice(0, 10))}` : 'Not completed yet'),
       h('div', { class: 'chore-row__actions' },
-        h('button', { type: 'button', class: 'btn btn--small btn--primary', onclick: () => completeChore(ctx, chore) }, icon('check', 16), 'Mark done'),
+        h('button', { type: 'button', class: 'btn btn--small btn--primary', onclick: (event) => completeChore(ctx, chore, event.currentTarget) }, icon('check', 16), 'Mark done'),
         isMine ? h('button', { type: 'button', class: 'btn btn--small', onclick: () => askSwap(ctx, chore, members) }, 'Ask to swap') : null,
         h('button', { type: 'button', class: 'btn btn--small btn--ghost', onclick: () => editChore(ctx, chore, members) }, icon('edit', 16), 'Edit'),
         h('button', { type: 'button', class: 'btn btn--small btn--ghost', onclick: () => archiveChore(ctx, chore) }, 'Archive'))));
 }
 
-async function completeChore(ctx, chore) {
+async function completeChore(ctx, chore, control) {
+  setBusy(control, true);
   try {
     await ctx.app.api(`/chores/${chore.id}/complete`, { method: 'POST', body: {} });
     toast(`Logged “${chore.title}” (${chore.points} pts).`, { tone: 'success' });
     ctx.app.renderRoute();
   } catch (error) {
+    setBusy(control, false);
     toast(error.message || 'Could not log the chore.', { tone: 'danger' });
   }
 }
@@ -66,6 +71,11 @@ function choreForm(ctx, { chore = null, members, onSaved }) {
   const cadence = h('select', { class: 'select' }, ...Object.entries(CADENCE).map(([value, label]) => h('option', { value, selected: (chore?.cadence || 'weekly') === value }, label)));
   const assigned = h('select', { class: 'select' }, h('option', { value: '' }, 'Unassigned'),
     ...members.map((member) => h('option', { value: String(member.id), selected: Number(chore?.assigned_user_id) === Number(member.id) }, member.display_name)));
+  const rotate = h('input', { type: 'checkbox', checked: chore?.rotating });
+  const rotation = h('label', { class: 'checkbox-row', hidden: cadence.value === 'once' }, rotate,
+    h('span', {}, 'Rotate after each completion',
+      h('span', { class: 'field__hint' }, 'Everyone takes a turn in joining order. Choose who starts, or leave it to the first member.')));
+  cadence.addEventListener('change', () => { rotation.hidden = cadence.value === 'once'; });
   const form = h('form', { class: 'form', novalidate: true },
     errorEl,
     field('Chore', title, { forId: 'chore-title' }),
@@ -73,6 +83,7 @@ function choreForm(ctx, { chore = null, members, onSaved }) {
       field('Weight (points)', points, { hint: 'A heavier chore carries more points. This is a weight, not a scoreboard.', forId: 'chore-points' }),
       field('Cadence', cadence, { forId: 'chore-cadence' }),
       field('Assigned to', assigned, { forId: 'chore-assigned' })),
+    rotation,
     h('div', { class: 'dialog__actions' },
       h('button', { type: 'button', class: 'btn', onclick: () => dialog.close() }, 'Cancel'),
       button(chore ? 'Save chore' : 'Add chore', { class: 'btn btn--primary', type: 'submit' }, 'check')));
@@ -85,6 +96,7 @@ function choreForm(ctx, { chore = null, members, onSaved }) {
     const body = {
       title: title.value.trim(), points: Number(points.value), cadence: cadence.value,
       assigned_user_id: assigned.value ? Number(assigned.value) : null,
+      rotating: rotate.checked && cadence.value !== 'once',
     };
     try {
       if (chore) await ctx.app.api(`/chores/${chore.id}`, { method: 'PATCH', body });
@@ -205,5 +217,11 @@ export async function renderChoresView(ctx) {
         h('h2', { class: 'card__title' }, 'Points, not prizes'),
         h('p', { class: 'card__body' }, 'Each chore carries a weight. A completed chore adds that weight to the person who did it. The fairness share is simply their points divided by everyone’s points in the last month or quarter. Nothing is ranked; the point is a conversation, not a scoreboard.'),
         h('p', { class: 'small muted' }, 'Weights are part of the chore; completion history keeps the weight it was logged with.'))));
+  if (new URLSearchParams(location.search).has('new') && ctx.isCurrent()) {
+    window.history.replaceState({}, '', '/chores');
+    setTimeout(() => {
+      if (ctx.isCurrent()) choreForm(ctx, { members, onSaved: () => app.renderRoute() });
+    }, 0);
+  }
   return h('div', {}, head, body);
 }

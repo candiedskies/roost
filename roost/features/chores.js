@@ -7,8 +7,22 @@ import {
 
 const CADENCES = new Set(['once', 'weekly', 'monthly']);
 
+function rotationEnabled(value, cadence) {
+  if (value !== undefined && typeof value !== 'boolean') {
+    throw new HttpError(400, 'Rotation must be on or off.', 'invalid_rotation');
+  }
+  return cadence !== 'once' && value ? 1 : 0;
+}
+
+function nextMember(db, after = 0) {
+  return db.prepare(`
+    SELECT id FROM users WHERE left_at IS NULL ORDER BY id <= ?, id LIMIT 1
+  `).get(after)?.id ?? null;
+}
+
 function publicChore(row) {
   return {
+    rotating: Boolean(row.rotating),
     id: Number(row.id),
     title: row.title,
     points: Number(row.points),
@@ -88,9 +102,10 @@ export function registerChoresRoutes(router) {
     const assigned = ctx.body.assigned_user_id === undefined || ctx.body.assigned_user_id === null
       ? null
       : Number(requireActiveMember(ctx.db, ctx.body.assigned_user_id, 'assigned_user_id').id);
+    const rotating = rotationEnabled(ctx.body.rotating, cadence);
     const info = ctx.db.prepare(`
-      INSERT INTO chores (title, points, cadence, assigned_user_id, created_by) VALUES (?, ?, ?, ?, ?)
-    `).run(title, points, cadence, assigned, actor.id);
+      INSERT INTO chores (title, points, cadence, assigned_user_id, created_by, rotating) VALUES (?, ?, ?, ?, ?, ?)
+    `).run(title, points, cadence, assigned ?? (rotating ? nextMember(ctx.db) : null), actor.id, rotating);
     return { data: publicChore(readChore(ctx.db, Number(info.lastInsertRowid))) };
   });
 
@@ -107,10 +122,12 @@ export function registerChoresRoutes(router) {
       ? (ctx.body.assigned_user_id === null ? null : Number(requireActiveMember(ctx.db, ctx.body.assigned_user_id, 'assigned_user_id').id))
       : (current.assigned_user_id === null ? null : Number(current.assigned_user_id));
     const archived = ctx.body.archived !== undefined ? (ctx.body.archived ? 1 : 0) : Number(current.archived);
+    const rotating = rotationEnabled(ctx.body.rotating ?? Boolean(current.rotating), cadence);
+    const assignee = assigned ?? (rotating ? nextMember(ctx.db) : null);
     ctx.db.prepare(`
-      UPDATE chores SET title = ?, points = ?, cadence = ?, assigned_user_id = ?, archived = ?,
+      UPDATE chores SET title = ?, points = ?, cadence = ?, assigned_user_id = ?, archived = ?, rotating = ?,
         updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?
-    `).run(title, points, cadence, assigned, archived, Number(current.id));
+    `).run(title, points, cadence, assignee, archived, rotating, Number(current.id));
     return { data: publicChore(readChore(ctx.db, current.id)) };
   });
 
@@ -130,9 +147,17 @@ export function registerChoresRoutes(router) {
     if (!chore) throw new HttpError(404, 'Chore not found.', 'chore_not_found');
     if (Number(chore.archived) === 1) throw new HttpError(409, 'That chore is archived.', 'chore_archived');
     const note = optionalString(ctx.body.note, 'note', { max: 300 });
-    const info = ctx.db.prepare(`
-      INSERT INTO chore_completions (chore_id, completed_by, points, note) VALUES (?, ?, ?, ?)
-    `).run(Number(chore.id), actor.id, Number(chore.points), note);
+    const info = ctx.withTx(() => {
+      const completion = ctx.db.prepare(`
+        INSERT INTO chore_completions (chore_id, completed_by, points, note) VALUES (?, ?, ?, ?)
+      `).run(Number(chore.id), actor.id, Number(chore.points), note);
+      if (chore.rotating) {
+        ctx.db.prepare(`
+          UPDATE chores SET assigned_user_id = ?, updated_at = ? WHERE id = ?
+        `).run(nextMember(ctx.db, chore.assigned_user_id ?? 0), ctx.now, chore.id);
+      }
+      return completion;
+    });
     const row = ctx.db.prepare(`
       SELECT cc.*, c.title AS chore_title, u.display_name AS completed_by_name
       FROM chore_completions cc JOIN chores c ON c.id = cc.chore_id JOIN users u ON u.id = cc.completed_by

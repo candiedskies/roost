@@ -628,3 +628,18 @@ dialog::backdrop { background: rgba(22, 18, 12, 0.58); backdrop-filter: blur(4px
   .card { box-shadow: none; break-inside: avoid; }
   body { background: #fff; color: #000; }
 }
+
+/* Statements and weekly pages */
+.repayment { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+.repayment > span { flex: 1 1 9rem; overflow-wrap: anywhere; }
+.repayment strong { font: 600 1.28rem var(--font-display); font-variant-numeric: tabular-nums; color: var(--moss); }
+.checkbox-row .field__hint { display: block; color: var(--ink-soft); }
+.photo-preview { width: 100%; }
+.memory-photo { display: block; margin-top: 12px; width: min(100%, 28rem); max-height: 24rem; object-fit: contain; border-radius: var(--radius-small); }
+.checkin-reply { border-inline-start: 4px solid var(--moss); }
+.checkin-reply .card__eyebrow { margin-top: 1.2rem; }
+.checkin-reply .journal-entry__body { color: var(--ink); }
+.checkin-form textarea { min-height: 5.5rem; }
+.schedule-idea { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block: 8px; }
+.schedule-idea .field { flex: 1 1 11rem; min-width: 0; }
+.schedule-idea input { max-width: 100%; }

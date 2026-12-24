@@ -3,7 +3,7 @@ import { HttpError, optionalString, requireInt, requireString } from '../lib/htt
 import { parseDateOnly } from '../lib/http.js';
 import { requireModule, requireUser } from './helpers.js';
 
-function normalizeDateTime(value, field, { dateOnly = false } = {}) {
+export function normalizeDateTime(value, field, { dateOnly = false } = {}) {
   if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${field} is required.`, 'invalid_input', { field });
   const text = value.trim();
   if (dateOnly) {

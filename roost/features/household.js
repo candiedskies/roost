@@ -204,6 +204,10 @@ export function registerHouseholdRoutes(router) {
           SELECT id, username, display_name, role, avatar_color, joined_at, left_at, created_at, updated_at
           FROM users ORDER BY id
         `).all();
+      } else if (table === 'journal_entries') {
+        out.data.journal_entries = ctx.db.prepare(`
+          SELECT * FROM journal_entries WHERE visibility = 'shared' OR created_by = ?
+        `).all(ctx.user.id);
       } else {
         out.data[table] = ctx.db.prepare(`SELECT * FROM ${table}`).all();
       }

@@ -3,18 +3,18 @@ import assert from 'node:assert/strict';
 import { openDb, closeDb, listMigrationFiles, migrate, checkMigrationHistory } from '../roost/db.js';
 import { startServer, Client, setupHouse, joinMember, assertStatus } from './helpers.js';
 
-test('one append-only initial migration creates the whole final schema', () => {
+test('append-only migrations build the current schema and run only once', () => {
   const files = listMigrationFiles();
-  assert.equal(files.length, 1);
+  assert.equal(files[1].name, '002_shared_life.sql');
   assert.equal(files[0].name, '001_initial.sql');
   assert.equal(files[0].version, 1);
   const db = openDb(':memory:');
   try {
     const applied = db.prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version').all();
-    assert.equal(applied.length, 1);
+    assert.deepEqual(applied.map(row => row.name), files.map(file => file.name));
     assert.equal(applied[0].version, 1);
     assert.equal(applied[0].name, '001_initial.sql');
-    assert.equal(checkMigrationHistory(db).length, 1);
+    assert.equal(checkMigrationHistory(db).length, files.length);
     assert.deepEqual(migrate(db).applied, []);
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
     for (const table of ['households', 'users', 'bill_charges', 'settlements', 'chores', 'supplies', 'journal_entries', 'memories', 'goals', 'checkins']) {

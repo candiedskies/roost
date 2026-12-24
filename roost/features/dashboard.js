@@ -27,11 +27,11 @@ function cardStatement(ctx) {
   const period = ctx.today.slice(0, 7);
   const statement = statementForPeriod(ctx.db, period);
   const mine = statement.members.find((m) => Number(m.user_id) === Number(ctx.user.id));
-  const owedByMe = statement.members.filter((m) => Number(m.net_cents) < 0).length;
+  const peopleWithBalance = statement.members.filter(m => m.net_cents !== 0).length;
   return {
     type: 'statement', period,
     net_cents: mine ? Number(mine.net_cents) : 0,
-    people_with_balance: owedByMe,
+    people_with_balance: peopleWithBalance,
   };
 }
 
@@ -96,8 +96,9 @@ function cardCountdown(ctx) {
 function cardOnThisDay(ctx) {
   const day = ctx.today.slice(5);
   const rows = ctx.db.prepare(`
-    SELECT id, title, occurred_on FROM memories WHERE substr(occurred_on, 6, 5) = ? ORDER BY occurred_on DESC
-  `).all(day);
+    SELECT id, title, occurred_on FROM memories
+    WHERE substr(occurred_on, 6, 5) = ? AND occurred_on < ? ORDER BY occurred_on DESC
+  `).all(day, ctx.today);
   return {
     type: 'on_this_day', date: ctx.today, count: rows.length,
     memories: rows.slice(0, 3).map((r) => ({ id: Number(r.id), title: r.title, occurred_on: r.occurred_on })),
@@ -109,7 +110,7 @@ function cardCheckin(ctx) {
   const enabled = Number(household.weekly_checkin_enabled) === 1;
   if (!enabled) return { type: 'checkin', enabled: false, done: false, week_start: weekStart(ctx.today) };
   const week = weekStart(ctx.today);
-  const row = ctx.db.prepare('SELECT id FROM checkins WHERE week_start = ?').get(week);
+  const row = ctx.db.prepare('SELECT id FROM checkins WHERE week_start = ? AND created_by = ?').get(week, ctx.user.id);
   return { type: 'checkin', enabled: true, done: Boolean(row), week_start: week };
 }
 

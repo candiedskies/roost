@@ -161,6 +161,7 @@ export async function renderSettingsView(ctx) {
   ctx.state.household = household;
   ctx.state.members = household.members || [];
   const canAdmin = Boolean(household.admin_surfaces);
+  const equals = household.mode.permissions.hideAdminSurfaces;
   const members = household.members || [];
   const head = pageHead({
     eyebrow: t('nav.settings'),
@@ -184,9 +185,8 @@ export async function renderSettingsView(ctx) {
       avatar(member.display_name, member.avatar_color, { size: 'large' }),
       h('div', { class: 'settings-row__main' },
         h('p', { class: 'settings-row__title' }, member.display_name, member.id === ctx.state.session.user.id ? h('span', { class: 'chip chip--moss' }, 'you') : null),
-        h('p', { class: 'settings-row__meta' }, `${member.role === 'admin' ? 'Administrator' : 'Resident'} · joined ${formatDay(member.joined_at.slice(0, 10), { withYear: true })}`))),
+        h('p', { class: 'settings-row__meta' }, `${equals ? 'Partner' : member.role === 'admin' ? 'Owner' : 'Resident'} · joined ${formatDay(member.joined_at.slice(0, 10), { withYear: true })}`))),
     h('div', { class: 'cluster' },
-      member.role === 'admin' ? h('span', { class: 'chip chip--gold' }, 'Admin') : null,
       canAdmin && household.mode.permissions.canRemoveMembers && Number(member.id) !== Number(ctx.state.session.user.id)
         ? h('button', { type: 'button', class: 'btn btn--small btn--ghost', onclick: () => removeMember(ctx, member) }, 'Remove')
         : null)));
@@ -196,7 +196,7 @@ export async function renderSettingsView(ctx) {
       canAdmin && household.can_invite ? button('Invite someone', { class: 'btn btn--primary', onclick: () => inviteDialog(ctx) }, 'plus') : null),
     h('div', { class: 'settings-list' }, ...memberNodes),
     canAdmin && !household.mode.permissions.canRemoveMembers
-      ? h('p', { class: 'small muted' }, 'In this mode each person manages their own membership. There is no member list management surface.')
+      ? h('p', { class: 'small muted' }, 'Each partner can invite the other and manage their own membership.')
       : null,
     !canAdmin ? h('p', { class: 'small muted' }, 'Only an administrator can invite or remove members in this mode.') : null);
 
@@ -221,7 +221,7 @@ export async function renderSettingsView(ctx) {
     h('h2', { class: 'card__title' }, t('settings.weeklyCheckin')),
     h('p', { class: 'card__body' }, t('weeklyCheckin.help')),
     checkError,
-    h('label', { class: 'checkbox-row' }, checkToggle, h('span', {}, household.weekly_checkin_enabled ? 'On — a weekly note appears on the home screen' : 'Off by default')),
+    h('label', { class: 'checkbox-row' }, checkToggle, h('span', {}, household.weekly_checkin_enabled ? 'On — each person can share a weekly check-in' : 'Off by default')),
     !canAdmin ? h('p', { class: 'small muted' }, 'Only an administrator can change this in the current mode.') : null);
 
   // Language
@@ -260,8 +260,8 @@ export async function renderSettingsView(ctx) {
   const dataCard = h('section', { class: 'card' },
     h('div', { class: 'card__eyebrow' }, 'Data & privacy'),
     h('h2', { class: 'card__title' }, 'Your household, your records'),
-    h('p', { class: 'card__body' }, 'Everything is visible only to members of this household. Export includes all household records except passwords and sessions. Self-host backup and cloud backups stay under your control.'),
-    canAdmin ? h('div', { class: 'cluster' }, exportButton) : h('p', { class: 'small muted' }, 'An administrator can export the household data.'),
+    h('p', { class: 'card__body' }, 'Exports include shared records, house details and your own private entries. Other people’s private entries, login passwords and sessions are excluded. Keep the file somewhere safe.'),
+    canAdmin ? h('div', { class: 'cluster' }, exportButton) : h('p', { class: 'small muted' }, 'The owner can export shared records.'),
     h('div', { class: 'settings-row' },
       h('div', { class: 'settings-row__main' },
         h('p', { class: 'settings-row__title' }, t('settings.leave')),

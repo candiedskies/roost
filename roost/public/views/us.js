@@ -142,17 +142,19 @@ function moodChip(mood) {
 }
 
 function journalCard(ctx, entry) {
-  return h('article', { class: 'card journal-entry journal-entry--photo' },
+  const mine = entry.created_by === ctx.state.session.user.id;
+  return h('article', { class: ['card journal-entry', entry.photo && 'journal-entry--photo'] },
     h('div', {},
       h('div', { class: 'cluster' },
         h('span', { class: 'chip' }, formatDay(entry.entry_date, { withYear: true })),
-        moodChip(entry.mood)),
+        moodChip(entry.mood),
+        h('span', { class: 'chip chip--moss' }, entry.visibility === 'private' ? 'Only me' : 'Shared')),
       h('h2', { class: 'note-card__title' }, entry.title),
       entry.body ? h('p', { class: 'journal-entry__body' }, entry.body) : null,
       h('p', { class: 'small faint' }, `${entry.created_by_name || 'A partner'} · ${formatDateTime(entry.updated_at)}`),
-      h('div', { class: 'cluster' },
+      mine ? h('div', { class: 'cluster' },
         h('button', { type: 'button', class: 'btn btn--small btn--ghost', onclick: () => journalDialog(ctx, entry) }, icon('edit', 16), 'Edit'),
-        h('button', { type: 'button', class: 'btn btn--small btn--ghost', onclick: () => deleteJournal(ctx, entry) }, icon('trash', 16), 'Delete'))),
+        h('button', { type: 'button', class: 'btn btn--small btn--ghost', onclick: () => deleteJournal(ctx, entry) }, icon('trash', 16), 'Delete')) : null),
     entry.photo ? h('img', { class: 'journal-entry__photo', src: entry.photo, alt: `Photo for ${entry.title}`, loading: 'lazy' }) : null);
 }
 
@@ -178,7 +180,53 @@ function fileToDataUrl(file) {
   });
 }
 
+function photoPicker(current) {
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' });
+  const preview = h('img', { class: 'photo-preview', hidden: !current, src: current || null, alt: 'Photo preview' });
+  const warning = h('p', { class: 'field__error', role: 'alert', hidden: true });
+  const remove = button('Remove photo', { class: 'btn btn--small', hidden: !current });
+  let removed = false;
+  let pending;
+  remove.addEventListener('click', () => {
+    file.value = '';
+    removed = true;
+    pending = undefined;
+    preview.hidden = remove.hidden = true;
+    warning.hidden = true;
+  });
+  file.addEventListener('change', () => {
+    const selected = file.files[0];
+    warning.hidden = true;
+    pending = undefined;
+    preview.hidden = remove.hidden = !current || removed;
+    if (current) preview.src = current;
+    if (!selected) return;
+    if (selected.size > 1_500_000) {
+      warning.textContent = 'Choose a photo smaller than 1.5 MB.';
+      warning.hidden = false;
+      file.value = '';
+      return;
+    }
+    pending = fileToDataUrl(selected);
+    pending.then(url => {
+      if (file.files[0] !== selected) return;
+      preview.src = url;
+      preview.hidden = remove.hidden = false;
+    }).catch(error => {
+      if (file.files[0] !== selected) return;
+      warning.textContent = error.message;
+      warning.hidden = false;
+    });
+  });
+  return {
+    node: h('div', { class: 'field' }, field('Photo (optional)', file, { hint: 'PNG, JPEG, WebP or GIF · up to 1.5 MB' }), warning, preview, remove),
+    value: () => pending ?? (removed ? '' : undefined),
+  };
+}
+
 function journalDialog(ctx, entry = null) {
+  const mine = !entry || entry.created_by === ctx.state.session.user.id;
+  if (!mine) return;
   const errorEl = h('div', { class: 'banner banner--danger', role: 'alert', hidden: true });
   const entryDate = h('input', { class: 'input', type: 'date', required: true, value: entry?.entry_date || todayIso() });
   const title = h('input', { class: 'input', type: 'text', required: true, maxlength: 140, value: entry?.title || '', placeholder: 'A slow Sunday' });
@@ -186,32 +234,10 @@ function journalDialog(ctx, entry = null) {
     h('option', { value: '' }, 'No mood selected'),
     ...[['great', 'Great'], ['good', 'Good'], ['okay', 'Okay'], ['low', 'Low'], ['rough', 'Rough']].map(([value, label]) => h('option', { value, selected: entry?.mood === value }, label)));
   const body = h('textarea', { class: 'textarea', maxlength: 10000, placeholder: 'What do you want to remember about today?' }, entry?.body || '');
-  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', 'aria-label': 'Optional photo' });
-  const preview = h('img', { class: 'photo-preview', hidden: true, alt: 'Selected photo preview' });
-  const removePhoto = entry?.photo ? h('label', { class: 'checkbox-row' }, h('input', { type: 'checkbox' }), h('span', {}, 'Remove the current photo')) : null;
-  const photoNote = h('p', { class: 'field__hint' }, 'Optional, up to 1.5 MB. Stored with the entry and visible only to your household.');
-  let pendingPhoto; // undefined = unchanged, string = new data URL, '' = remove
-  file.addEventListener('change', async () => {
-    const selected = file.files?.[0];
-    if (!selected) { preview.hidden = true; pendingPhoto = undefined; return; }
-    if (selected.size > 1_500_000) {
-      errorEl.hidden = false;
-      errorEl.textContent = 'That photo is larger than 1.5 MB. Choose a smaller one.';
-      file.value = '';
-      preview.hidden = true;
-      return;
-    }
-    try {
-      const dataUrl = await fileToDataUrl(selected);
-      pendingPhoto = dataUrl;
-      preview.src = dataUrl;
-      preview.hidden = false;
-      errorEl.hidden = true;
-    } catch (error) {
-      errorEl.hidden = false;
-      errorEl.textContent = error.message;
-    }
-  });
+  const photo = photoPicker(entry?.photo);
+  const visibility = h('select', { class: 'select' },
+    ...[['shared', 'Shared with your household'], ['private', 'Only me']]
+      .map(([value, label]) => h('option', { value, selected: value === (entry?.visibility || 'shared') }, label)));
   const form = h('form', { class: 'form', novalidate: true },
     errorEl,
     h('div', { class: 'form__row form__row--two' },
@@ -219,10 +245,8 @@ function journalDialog(ctx, entry = null) {
       field('Mood (optional)', mood, { forId: 'journal-mood' })),
     field('Title', title, { forId: 'journal-title' }),
     field('Entry', body, { forId: 'journal-body' }),
-    field('Photo (optional)', file),
-    preview,
-    removePhoto,
-    photoNote,
+    field('Who can read this?', visibility, { forId: 'journal-visibility', hint: 'Only me hides the entry and photo from other accounts, not from the server owner or database backups.' }),
+    photo.node,
     h('div', { class: 'dialog__actions' },
       h('button', { type: 'button', class: 'btn', onclick: () => dialog.close() }, 'Cancel'),
       button(entry ? 'Save entry' : 'Add entry', { class: 'btn btn--primary', type: 'submit' }, 'check')));
@@ -234,11 +258,10 @@ function journalDialog(ctx, entry = null) {
     setBusy(submit, true);
     const payload = {
       entry_date: entryDate.value, title: title.value.trim(), body: body.value,
-      mood: mood.value || null,
+      mood: mood.value || null, visibility: visibility.value,
     };
-    if (pendingPhoto !== undefined) payload.photo = pendingPhoto;
-    else if (removePhoto?.querySelector('input')?.checked) payload.photo = '';
     try {
+      payload.photo = await photo.value();
       if (entry) await ctx.app.api(`/relationship/journal/${entry.id}`, { method: 'PATCH', body: payload });
       else await ctx.app.api('/relationship/journal', { method: 'POST', body: payload });
       dialog.close();
@@ -264,7 +287,7 @@ async function renderJournal(ctx) {
   const body = entries.length
     ? h('div', { class: 'list-cards' }, ...entries.map((entry) => journalCard(ctx, entry)))
     : emptyState('The first page is blank', 'Write a few lines about today, or add a photo and a mood. It stays between the two of you.');
-  return h('div', {}, head, usTabs(ctx, '/us/journal'), body, h('p', { class: 'small muted' }, 'Private to your household. No sharing links, no public profile.'));
+  return h('div', {}, head, usTabs(ctx, '/us/journal'), body, h('p', { class: 'small muted' }, 'Private to your household. No sharing links or public profiles. Entries marked Only me stay hidden from other members.'));
 }
 
 // ---------- Memories ----------
@@ -284,10 +307,10 @@ async function renderMemories(ctx) {
     h('div', { class: 'card__eyebrow' }, `On this day · ${formatDay(onThisDay.date)}`),
     h('h2', { class: 'card__title' }, onThisDay.memories.length ? `${onThisDay.memories.length} ${onThisDay.memories.length === 1 ? 'memory' : 'memories'} from this day` : 'Nothing from this day yet'),
     onThisDay.memories.length
-      ? h('div', { class: 'mini-list' }, ...onThisDay.memories.map((memory) => h('div', { class: 'mini-row' },
-        h('div', { class: 'mini-row__main' },
-          h('p', { class: 'mini-row__title' }, memory.title),
-          h('p', { class: 'mini-row__meta' }, `${formatDay(memory.occurred_on, { withYear: true })} · ${memory.years_ago} ${memory.years_ago === 1 ? 'year' : 'years'} ago`)))))
+      ? h('div', { class: 'stack' }, ...onThisDay.memories.map(memory => h('article', { class: 'card' },
+        h('h2', { class: 'card__title' }, memory.title),
+        h('p', { class: 'small muted' }, `${formatDay(memory.occurred_on, { withYear: true })} · ${memory.years_ago} ${memory.years_ago === 1 ? 'year' : 'years'} ago`),
+        memory.photo ? h('img', { class: 'memory-photo', src: memory.photo, alt: `Photo for ${memory.title}`, loading: 'lazy' }) : null)))
       : h('p', { class: 'card__body' }, 'Add a memory from a past day and it will resurface here when the date comes around.'));
   const timeline = memories.length
     ? h('section', { class: 'card' },
@@ -300,7 +323,8 @@ async function renderMemories(ctx) {
         h('div', { class: 'item-row__main' },
           h('p', { class: 'item-row__title' }, memory.title),
           h('p', { class: 'item-row__meta' }, `${formatDay(memory.occurred_on, { withYear: true })} · ${memory.created_by_name || 'A partner'}`),
-          memory.body ? h('p', { class: 'journal-entry__body' }, memory.body) : null),
+          memory.body ? h('p', { class: 'journal-entry__body' }, memory.body) : null,
+          memory.photo ? h('img', { class: 'memory-photo', src: memory.photo, alt: `Photo for ${memory.title}`, loading: 'lazy' }) : null),
         h('div', { class: 'cluster' },
           h('button', { type: 'button', class: 'icon-btn icon-btn--ghost', 'aria-label': `Edit ${memory.title}`, onclick: () => memoryDialog(ctx, memory) }, icon('edit', 18)),
           h('button', { type: 'button', class: 'icon-btn icon-btn--ghost', 'aria-label': `Delete ${memory.title}`, onclick: () => deleteMemory(ctx, memory) }, icon('trash', 18))))))
@@ -326,11 +350,13 @@ function memoryDialog(ctx, memory = null) {
   const title = h('input', { class: 'input', type: 'text', required: true, maxlength: 140, value: memory?.title || '', placeholder: 'The weekend by the lake' });
   const occurredOn = h('input', { class: 'input', type: 'date', required: true, value: memory?.occurred_on || todayIso() });
   const body = h('textarea', { class: 'textarea', maxlength: 10000, placeholder: 'What happened, how it felt, what you want to remember…' }, memory?.body || '');
+  const photo = photoPicker(memory?.photo);
   const form = h('form', { class: 'form', novalidate: true },
     errorEl,
     field('Memory', title, { forId: 'memory-title' }),
     field('When was it?', occurredOn, { forId: 'memory-date' }),
     field('Story (optional)', body, { forId: 'memory-body' }),
+    photo.node,
     h('div', { class: 'dialog__actions' },
       h('button', { type: 'button', class: 'btn', onclick: () => dialog.close() }, 'Cancel'),
       button(memory ? 'Save memory' : 'Add memory', { class: 'btn btn--primary', type: 'submit' }, 'check')));
@@ -342,6 +368,7 @@ function memoryDialog(ctx, memory = null) {
     setBusy(submit, true);
     const payload = { title: title.value.trim(), occurred_on: occurredOn.value, body: body.value };
     try {
+      payload.photo = await photo.value();
       if (memory) await ctx.app.api(`/relationship/memories/${memory.id}`, { method: 'PATCH', body: payload });
       else await ctx.app.api('/relationship/memories', { method: 'POST', body: payload });
       dialog.close();
@@ -366,6 +393,28 @@ async function voteIdea(ctx, idea, vote) {
   }
 }
 
+function scheduleIdea(ctx, idea) {
+  if (idea.event_id) return h('a', { class: 'btn btn--small', href: '/calendar' }, icon('calendar', 16), 'On the calendar');
+  const start = h('input', { class: 'input', type: 'datetime-local', required: true });
+  const submit = button('Add to calendar', { type: 'submit', class: 'btn btn--small btn--primary' }, 'calendar');
+  const form = h('form', { class: 'schedule-idea' }, field('When?', start), submit);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    setBusy(submit, true);
+    try {
+      await ctx.app.api(`/relationship/ideas/${idea.id}/schedule`, {
+        method: 'POST', body: { starts_at: new Date(start.value).toISOString() },
+      });
+      toast('Added to the shared calendar.', { tone: 'success' });
+      ctx.app.renderRoute();
+    } catch (error) {
+      toast(error.message || 'Could not schedule the idea.', { tone: 'danger' });
+      setBusy(submit, false);
+    }
+  });
+  return form;
+}
+
 function ideaCard(ctx, idea) {
   return h('article', { class: 'card idea-row' },
     h('div', { class: 'spread' },
@@ -379,6 +428,7 @@ function ideaCard(ctx, idea) {
         h('button', { type: 'button', class: 'vote-btn', 'aria-label': `Vote for ${idea.title}`, 'aria-pressed': idea.my_vote === 1 ? 'true' : 'false', onclick: () => voteIdea(ctx, idea, 1) }, icon('thumbUp', 18)),
         h('span', { class: 'vote-score', 'aria-label': `${idea.score} votes` }, String(idea.score)),
         h('button', { type: 'button', class: 'vote-btn', 'aria-label': `Vote against ${idea.title}`, 'aria-pressed': idea.my_vote === -1 ? 'true' : 'false', onclick: () => voteIdea(ctx, idea, -1) }, icon('thumbDown', 18)))),
+    idea.status === 'open' && enabledSet(ctx).has('calendar') ? scheduleIdea(ctx, idea) : null,
     h('div', { class: 'cluster' },
       idea.status === 'open'
         ? h('button', { type: 'button', class: 'btn btn--small', onclick: () => setIdeaStatus(ctx, idea, 'done') }, icon('check', 16), 'Mark done')
@@ -561,47 +611,49 @@ async function renderCheckin(ctx) {
       usTabs(ctx, '/us/checkin'),
       emptyState('Weekly check-in is off', 'It is optional and stays out of the way until you switch it on in Settings.', h('a', { class: 'btn btn--primary', href: '/settings' }, 'Open settings')));
   }
-  const [checkinsResult, dashboardResult] = await Promise.all([
-    ctx.app.api('/relationship/checkins'), ctx.app.api('/dashboard'),
-  ]);
-  const checkins = checkinsResult.data;
-  const weekStart = dashboardResult.data.week_start;
-  const current = checkins.find((entry) => entry.week_start === weekStart) || null;
+  const result = await ctx.app.api('/relationship/checkins');
+  const checkins = result.data;
+  const weekStart = result.current_week;
+  const current = checkins.find(entry => entry.week_start === weekStart && entry.created_by === ctx.state.session.user.id);
+  const shared = checkins.filter(entry => entry.week_start === weekStart && entry.created_by !== ctx.state.session.user.id);
   const head = pageHead({
     eyebrow: ctx.t('nav.us'), title: ctx.t('checkin.title'),
-    lede: 'One short note a week: what felt good, what was hard, what needs room next week.',
+    lede: 'Three gentle questions, answered separately. Read each other’s replies and leave them as written.',
   });
   const errorEl = h('div', { class: 'banner banner--danger', role: 'alert', hidden: true });
-  const note = h('textarea', { class: 'textarea', maxlength: 4000, required: true, placeholder: 'This week felt…' }, current?.note || '');
-  const submit = button(current ? 'Update check-in' : 'Save check-in', { class: 'btn btn--primary', type: 'submit' }, 'check');
-  const form = h('form', { class: 'form', novalidate: true },
+  const note = h('textarea', { class: 'textarea', maxlength: 4000, placeholder: 'Something that stood out…' }, current?.note || '');
+  const challenge = h('textarea', { class: 'textarea', maxlength: 4000, placeholder: 'What felt difficult?' }, current?.challenge || '');
+  const nextWeek = h('textarea', { class: 'textarea', maxlength: 4000, placeholder: 'One thing that would help.' }, current?.next_week || '');
+  const submit = button(current ? 'Update my answers' : 'Save my answers', { class: 'btn btn--primary', type: 'submit' }, 'check');
+  const form = h('form', { class: 'form checkin-form', novalidate: true },
     errorEl,
-    field(`Week of ${formatDay(weekStart, { withYear: true })}`, note, { forId: 'checkin-note' }),
-    h('div', { class: 'spread' }, h('span', { class: 'small muted' }, current ? `Last saved ${formatDateTime(current.updated_at)}` : 'Not saved yet this week.'), submit));
+    field('1. What felt good this week?', note, { forId: 'checkin-note' }),
+    field('2. What was hard?', challenge, { forId: 'checkin-challenge' }),
+    field('3. What would help next week?', nextWeek, { forId: 'checkin-next' }),
+    h('div', { class: 'spread' }, h('span', { class: 'small muted' }, current ? `Last saved ${formatDateTime(current.updated_at)}` : 'Only you can edit your answers.'), submit));
   form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    errorEl.hidden = true;
-    setBusy(submit, true);
+    event.preventDefault(); errorEl.hidden = true; setBusy(submit, true);
     try {
-      await ctx.app.api('/relationship/checkins', { method: 'POST', body: { note: note.value } });
-      toast('Check-in saved.', { tone: 'success' });
-      ctx.app.renderRoute();
-    } catch (error) {
-      errorEl.hidden = false;
-      errorEl.textContent = error.message || 'Could not save the check-in.';
-      setBusy(submit, false);
-    }
+      await ctx.app.api('/relationship/checkins', { method: 'POST', body: {
+        note: note.value, challenge: challenge.value, next_week: nextWeek.value,
+      } });
+      toast('Check-in saved.', { tone: 'success' }); ctx.app.renderRoute();
+    } catch (error) { errorEl.hidden = false; errorEl.textContent = error.message || 'Could not save the check-in.'; setBusy(submit, false); }
   });
-  const past = checkins.filter((entry) => entry.week_start !== weekStart);
-  return h('div', {},
-    head, usTabs(ctx, '/us/checkin'),
-    h('section', { class: 'card' }, form),
-    past.length ? h('section', { class: 'card' },
-      h('div', { class: 'card__eyebrow' }, 'Past weeks'),
-      h('div', { class: 'mini-list' }, ...past.map((entry) => h('div', { class: 'mini-row' },
-        h('div', { class: 'mini-row__main' },
-          h('p', { class: 'mini-row__title' }, `Week of ${formatDay(entry.week_start, { withYear: true })}`),
-          h('p', { class: 'mini-row__meta' }, entry.note)))))) : null,
+  const card = (entry) => h('article', { class: 'card checkin-reply' },
+    h('div', { class: 'cluster' }, h('h2', { class: 'card__title' }, entry.created_by_name || 'Partner'),
+      entry.week_start !== weekStart ? h('span', { class: 'chip' }, formatDay(entry.week_start, { withYear: true })) : null),
+    ...[[entry.note, 'What felt good'], [entry.challenge, 'What was hard'], [entry.next_week, 'Next week']]
+      .filter(([text]) => text).map(([text, label]) => h('div', {},
+        h('p', { class: 'card__eyebrow' }, label), h('p', { class: 'journal-entry__body' }, text))));
+  const past = [...new Set(checkins.map(entry => entry.week_start).filter(week => week !== weekStart))];
+  return h('div', {}, head, usTabs(ctx, '/us/checkin'),
+    h('div', { class: 'dashboard-grid' },
+      h('section', { class: 'card span-half' }, h('h2', { class: 'card__title' }, `Week of ${formatDay(weekStart, { withYear: true })}`), form),
+      h('div', { class: 'stack span-half' }, shared.length ? shared.map(card) : emptyState('A quiet page for now', 'Your partner’s answers appear here once they save them.'))),
+    ...past.map(week => h('section', { class: 'stack' },
+      h('h2', { class: 'card__title' }, `Week of ${formatDay(week, { withYear: true })}`),
+      ...checkins.filter(entry => entry.week_start === week).map(card))),
     h('p', { class: 'small muted' }, 'Weekly check-in is off by default and can be switched off again in Settings.'));
 }
 

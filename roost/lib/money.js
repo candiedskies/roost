@@ -41,3 +41,28 @@ export function formatCents(cents, currency = 'EUR', locale = 'en') {
     return `${(Number(cents) / 100).toFixed(2)} ${currency}`;
   }
 }
+
+/** Match opposite balances without touching the ledger. Prefer exact pairs first. */
+export function suggestedPayments(members) {
+  const debtors = [];
+  const creditors = [];
+  for (const { user_id, net_cents } of members) {
+    if (!net_cents) continue;
+    (net_cents < 0 ? debtors : creditors).push({ id: user_id, remaining: Math.abs(net_cents) });
+  }
+  const largest = (a, b) => b.remaining - a.remaining || a.id - b.id;
+  const payments = [];
+  while (debtors.length && creditors.length) {
+    debtors.sort(largest);
+    creditors.sort(largest);
+    const from = debtors.find(d => creditors.some(c => c.remaining === d.remaining)) || debtors[0];
+    const to = creditors.find(c => c.remaining === from.remaining) || creditors[0];
+    const cents = Math.min(from.remaining, to.remaining);
+    payments.push({ from_user_id: from.id, to_user_id: to.id, amount_cents: cents });
+    from.remaining -= cents;
+    to.remaining -= cents;
+    if (!from.remaining) debtors.splice(debtors.indexOf(from), 1);
+    if (!to.remaining) creditors.splice(creditors.indexOf(to), 1);
+  }
+  return payments;
+}

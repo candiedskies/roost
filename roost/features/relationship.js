@@ -2,6 +2,16 @@
 import { HttpError, optionalString, parseDateOnly, requireInt, requireString } from '../lib/http.js';
 import { daysUntil, nextYearlyOccurrence, weekStart } from '../lib/dates.js';
 import { moduleEnabled, requireModule, requireUser } from './helpers.js';
+import { normalizeDateTime } from './calendar.js';
+
+function publicCheckin(row) {
+  return {
+    id: Number(row.id), week_start: row.week_start, note: row.note || '',
+    challenge: row.challenge || '', next_week: row.next_week || '',
+    created_by: Number(row.created_by), created_by_name: row.created_by_name || null,
+    created_at: row.created_at, updated_at: row.updated_at,
+  };
+}
 
 const MOODS = new Set(['great', 'good', 'okay', 'low', 'rough']);
 const IDEA_STATUSES = new Set(['open', 'done', 'archived']);
@@ -38,8 +48,23 @@ function publicDate(row, today) {
   };
 }
 
+function journalVisibility(value) {
+  if (value !== 'shared' && value !== 'private') {
+    throw new HttpError(400, 'Choose shared or private.', 'invalid_visibility');
+  }
+  return value;
+}
+
+function ownEntry(ctx) {
+  const entry = ctx.db.prepare('SELECT * FROM journal_entries WHERE id = ? AND created_by = ?')
+    .get(Number(ctx.params.id), ctx.user.id);
+  if (!entry) throw new HttpError(404, 'Journal entry not found.', 'journal_not_found');
+  return entry;
+}
+
 function publicJournal(row) {
   return {
+    visibility: row.visibility,
     id: Number(row.id), entry_date: row.entry_date, title: row.title, body: row.body || '',
     mood: row.mood || null, has_photo: Boolean(row.photo_data),
     photo: row.photo_data || null,
@@ -51,6 +76,7 @@ function publicJournal(row) {
 function publicMemory(row) {
   return {
     id: Number(row.id), title: row.title, body: row.body || '', occurred_on: row.occurred_on,
+    photo: row.photo_data || null,
     created_by: Number(row.created_by), created_by_name: row.created_by_name || null,
     created_at: row.created_at, updated_at: row.updated_at,
   };
@@ -66,6 +92,7 @@ function ideaWithVotes(db, idea, userId) {
   const mine = db.prepare('SELECT vote FROM idea_votes WHERE idea_id = ? AND user_id = ?').get(Number(idea.id), Number(userId));
   return {
     id: Number(idea.id), title: idea.title, notes: idea.notes || null, status: idea.status,
+    event_id: idea.event_id ?? null,
     proposed_by: Number(idea.proposed_by), proposed_by_name: idea.proposed_by_name || null,
     score: Number(votes.score), upvotes: Number(votes.upvotes), downvotes: Number(votes.downvotes),
     my_vote: mine ? Number(mine.vote) : 0,
@@ -146,8 +173,9 @@ export function registerRelationshipRoutes(router) {
     const rows = ctx.db.prepare(`
       SELECT j.*, u.display_name AS created_by_name
       FROM journal_entries j JOIN users u ON u.id = j.created_by
+      WHERE j.visibility = 'shared' OR j.created_by = ?
       ORDER BY j.entry_date DESC, j.id DESC LIMIT ?
-    `).all(limit);
+    `).all(ctx.user.id, limit);
     return { data: rows.map(publicJournal) };
   });
 
@@ -159,9 +187,10 @@ export function registerRelationshipRoutes(router) {
     const body = ctx.body.body !== undefined ? requireString(ctx.body.body, 'body', { min: 0, max: 10000 }) : '';
     const mood = parseMood(ctx.body.mood);
     const photo = validatePhotoData(ctx.body.photo);
+    const visibility = ctx.body.visibility === undefined ? 'shared' : journalVisibility(ctx.body.visibility);
     const info = ctx.db.prepare(`
-      INSERT INTO journal_entries (entry_date, title, body, mood, photo_data, created_by) VALUES (?, ?, ?, ?, ?, ?)
-    `).run(entryDate, title, body, mood, photo, ctx.user.id);
+      INSERT INTO journal_entries (entry_date, title, body, mood, photo_data, created_by, visibility) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(entryDate, title, body, mood, photo, ctx.user.id, visibility);
     const row = ctx.db.prepare(`
       SELECT j.*, u.display_name AS created_by_name FROM journal_entries j JOIN users u ON u.id = j.created_by WHERE j.id = ?
     `).get(Number(info.lastInsertRowid));
@@ -171,17 +200,17 @@ export function registerRelationshipRoutes(router) {
   router.patch('/api/v1/relationship/journal/:id', (ctx) => {
     requireUser(ctx);
     requireModule(ctx, 'journal');
-    const current = ctx.db.prepare('SELECT * FROM journal_entries WHERE id = ?').get(Number(ctx.params.id));
-    if (!current) throw new HttpError(404, 'Journal entry not found.', 'journal_not_found');
+    const current = ownEntry(ctx);
     const entryDate = ctx.body.entry_date !== undefined ? parseDateOnly(ctx.body.entry_date, 'entry_date') : current.entry_date;
     const title = ctx.body.title !== undefined ? requireString(ctx.body.title, 'title', { min: 1, max: 140 }) : current.title;
     const body = ctx.body.body !== undefined ? requireString(ctx.body.body, 'body', { min: 0, max: 10000 }) : current.body;
     const mood = ctx.body.mood !== undefined ? parseMood(ctx.body.mood) : current.mood;
     const photo = ctx.body.photo !== undefined ? validatePhotoData(ctx.body.photo) : current.photo_data;
+    const visibility = ctx.body.visibility !== undefined ? journalVisibility(ctx.body.visibility) : current.visibility;
     ctx.db.prepare(`
-      UPDATE journal_entries SET entry_date = ?, title = ?, body = ?, mood = ?, photo_data = ?,
+      UPDATE journal_entries SET entry_date = ?, title = ?, body = ?, mood = ?, photo_data = ?, visibility = ?,
         updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?
-    `).run(entryDate, title, body, mood, photo, Number(current.id));
+    `).run(entryDate, title, body, mood, photo, visibility, Number(current.id));
     const row = ctx.db.prepare(`
       SELECT j.*, u.display_name AS created_by_name FROM journal_entries j JOIN users u ON u.id = j.created_by WHERE j.id = ?
     `).get(Number(current.id));
@@ -191,8 +220,7 @@ export function registerRelationshipRoutes(router) {
   router.delete('/api/v1/relationship/journal/:id', (ctx) => {
     requireUser(ctx);
     requireModule(ctx, 'journal');
-    const current = ctx.db.prepare('SELECT id FROM journal_entries WHERE id = ?').get(Number(ctx.params.id));
-    if (!current) throw new HttpError(404, 'Journal entry not found.', 'journal_not_found');
+    const current = ownEntry(ctx);
     ctx.db.prepare('DELETE FROM journal_entries WHERE id = ?').run(Number(current.id));
     return { data: { ok: true } };
   });
@@ -217,9 +245,9 @@ export function registerRelationshipRoutes(router) {
     const rows = ctx.db.prepare(`
       SELECT m.*, u.display_name AS created_by_name
       FROM memories m JOIN users u ON u.id = m.created_by
-      WHERE substr(m.occurred_on, 6, 5) = ?
+      WHERE substr(m.occurred_on, 6, 5) = ? AND m.occurred_on < ?
       ORDER BY m.occurred_on DESC, m.id DESC
-    `).all(day);
+    `).all(day, today);
     return {
       data: { date: today, memories: rows.map((row) => ({ ...publicMemory(row), years_ago: Number(today.slice(0, 4)) - Number(row.occurred_on.slice(0, 4)) })) },
     };
@@ -231,9 +259,10 @@ export function registerRelationshipRoutes(router) {
     const title = requireString(ctx.body.title, 'title', { min: 1, max: 140 });
     const body = ctx.body.body !== undefined ? requireString(ctx.body.body, 'body', { min: 0, max: 10000 }) : '';
     const occurredOn = parseDateOnly(ctx.body.occurred_on, 'occurred_on');
+    const photo = validatePhotoData(ctx.body.photo);
     const info = ctx.db.prepare(`
-      INSERT INTO memories (title, body, occurred_on, created_by) VALUES (?, ?, ?, ?)
-    `).run(title, body, occurredOn, ctx.user.id);
+      INSERT INTO memories (title, body, occurred_on, photo_data, created_by) VALUES (?, ?, ?, ?, ?)
+    `).run(title, body, occurredOn, photo, ctx.user.id);
     return { data: publicMemory(ctx.db.prepare(`
       SELECT m.*, u.display_name AS created_by_name FROM memories m JOIN users u ON u.id = m.created_by WHERE m.id = ?
     `).get(Number(info.lastInsertRowid))) };
@@ -247,9 +276,10 @@ export function registerRelationshipRoutes(router) {
     const title = ctx.body.title !== undefined ? requireString(ctx.body.title, 'title', { min: 1, max: 140 }) : current.title;
     const body = ctx.body.body !== undefined ? requireString(ctx.body.body, 'body', { min: 0, max: 10000 }) : current.body;
     const occurredOn = ctx.body.occurred_on !== undefined ? parseDateOnly(ctx.body.occurred_on, 'occurred_on') : current.occurred_on;
+    const photo = ctx.body.photo !== undefined ? validatePhotoData(ctx.body.photo) : current.photo_data;
     ctx.db.prepare(`
-      UPDATE memories SET title = ?, body = ?, occurred_on = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?
-    `).run(title, body, occurredOn, Number(current.id));
+      UPDATE memories SET title = ?, body = ?, occurred_on = ?, photo_data = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?
+    `).run(title, body, occurredOn, photo, Number(current.id));
     return { data: publicMemory(ctx.db.prepare(`
       SELECT m.*, u.display_name AS created_by_name FROM memories m JOIN users u ON u.id = m.created_by WHERE m.id = ?
     `).get(Number(current.id))) };
@@ -331,6 +361,26 @@ export function registerRelationshipRoutes(router) {
       SELECT i.*, u.display_name AS proposed_by_name FROM together_ideas i JOIN users u ON u.id = i.proposed_by WHERE i.id = ?
     `).get(Number(idea.id));
     return { data: ideaWithVotes(ctx.db, row, ctx.user.id) };
+  });
+
+  router.post('/api/v1/relationship/ideas/:id/schedule', (ctx) => {
+    requireUser(ctx);
+    requireModule(ctx, 'ideas');
+    requireModule(ctx, 'calendar');
+    const startsAt = normalizeDateTime(ctx.body.starts_at, 'starts_at');
+    return ctx.withTx(() => {
+      const idea = ctx.db.prepare('SELECT * FROM together_ideas WHERE id = ?').get(Number(ctx.params.id));
+      if (!idea) throw new HttpError(404, 'Idea not found.', 'idea_not_found');
+      if (idea.status !== 'open' || idea.event_id) {
+        throw new HttpError(409, 'This idea is already scheduled or closed.', 'idea_closed');
+      }
+      const event = ctx.db.prepare(`
+        INSERT INTO calendar_events (title, starts_at, notes, created_by) VALUES (?, ?, ?, ?)
+      `).run(idea.title, startsAt, idea.notes, ctx.user.id);
+      ctx.db.prepare('UPDATE together_ideas SET event_id = ?, updated_at = ? WHERE id = ?')
+        .run(event.lastInsertRowid, ctx.now, idea.id);
+      return { data: { event_id: event.lastInsertRowid, starts_at: startsAt } };
+    });
   });
 
   router.delete('/api/v1/relationship/ideas/:id', (ctx) => {
@@ -421,36 +471,39 @@ export function registerRelationshipRoutes(router) {
     const rows = ctx.db.prepare(`
       SELECT c.*, u.display_name AS created_by_name
       FROM checkins c JOIN users u ON u.id = c.created_by
-      ORDER BY c.week_start DESC LIMIT 52
+      ORDER BY c.week_start DESC, c.id
     `).all();
-    return { data: rows.map((row) => ({
-      id: Number(row.id), week_start: row.week_start, note: row.note,
-      created_by: Number(row.created_by), created_by_name: row.created_by_name || null,
-      created_at: row.created_at, updated_at: row.updated_at,
-    })) };
+    return { data: rows.map(publicCheckin), current_week: weekStart(ctx.today) };
   });
 
   router.post('/api/v1/relationship/checkins', (ctx) => {
     requireUser(ctx);
     requireModule(ctx, 'checkins');
     const start = weekStart(ctx.today);
-    const note = requireString(ctx.body.note, 'note', { min: 1, max: 4000 });
-    const existing = ctx.db.prepare('SELECT * FROM checkins WHERE week_start = ?').get(start);
-    if (existing) {
-      ctx.db.prepare(`
-        UPDATE checkins SET note = ?, created_by = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?
-      `).run(note, ctx.user.id, Number(existing.id));
-    } else {
-      ctx.db.prepare('INSERT INTO checkins (week_start, note, created_by) VALUES (?, ?, ?)').run(start, note, ctx.user.id);
+    const answers = {};
+    for (const key of ['note', 'challenge', 'next_week']) {
+      if (ctx.body[key] !== undefined) answers[key] = requireString(ctx.body[key], key, { min: 0, max: 4000 });
     }
-    const row = ctx.db.prepare(`
-      SELECT c.*, u.display_name AS created_by_name FROM checkins c JOIN users u ON u.id = c.created_by WHERE c.week_start = ?
-    `).get(start);
-    return { data: {
-      id: Number(row.id), week_start: row.week_start, note: row.note,
-      created_by: Number(row.created_by), created_by_name: row.created_by_name || null,
-      created_at: row.created_at, updated_at: row.updated_at,
-    } };
+    if (!Object.values(answers).some(Boolean)) throw new HttpError(400, 'Answer at least one question.', 'invalid_input');
+    const existing = ctx.db.prepare('SELECT * FROM checkins WHERE week_start = ? AND created_by = ?').get(start, ctx.user.id);
+    const row = ctx.withTx(() => {
+      if (existing) {
+        const merged = { ...existing, ...answers };
+        ctx.db.prepare(`
+          UPDATE checkins SET note = ?, challenge = ?, next_week = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+          WHERE id = ? AND created_by = ?
+        `).run(merged.note, merged.challenge, merged.next_week, existing.id, ctx.user.id);
+      } else {
+        ctx.db.prepare(`
+          INSERT INTO checkins (week_start, note, challenge, next_week, created_by) VALUES (?, ?, ?, ?, ?)
+        `).run(start, answers.note ?? '', answers.challenge ?? '', answers.next_week ?? '', ctx.user.id);
+      }
+      return ctx.db.prepare(`
+        SELECT c.*, u.display_name AS created_by_name FROM checkins c JOIN users u ON u.id = c.created_by
+        WHERE c.week_start = ? AND c.created_by = ?
+      `).get(start, ctx.user.id);
+    });
+    return { data: publicCheckin(row) };
   });
 }
 

@@ -23,7 +23,7 @@ function todayPeriod() {
 }
 
 function memberMap(members) {
-  return new Map(members.map((m) => [Number(m.id), m]));
+  return new Map(members.map((m) => [Number(m.id ?? m.user_id), m]));
 }
 
 function memberName(map, id) {
@@ -44,7 +44,7 @@ function lineDescription(line, membersById) {
     meta: `Due ${formatDay(line.due_date)}`,
   };
   if (line.type === 'paid') return {
-    label: `You paid ${line.bill_name}`,
+    label: `Paid for ${line.bill_name}`,
     meta: `Due ${formatDay(line.due_date)} · covers everyone's shares`,
   };
   if (line.type === 'settlement_paid') return {
@@ -57,7 +57,7 @@ function lineDescription(line, membersById) {
   };
 }
 
-function personCard(person, membersById, t) {
+function personCard(person, membersById, monthDays) {
   const net = Number(person.net_cents || 0);
   const tone = net > 0 ? 'positive' : net < 0 ? 'negative' : 'zero';
   const caption = net > 0 ? 'is owed' : net < 0 ? 'owes the house' : 'settled';
@@ -67,10 +67,9 @@ function personCard(person, membersById, t) {
     h('div', { class: 'person-card__head' },
       avatar(person.display_name, person.avatar_color || memberInfo?.avatar_color),
       h('div', { class: 'person-card__name' }, person.display_name,
-        person.active_days !== undefined && person.active_days < 31
-          ? h('span', { class: 'chip chip--gold', style: null }, `part of the month · ${person.active_days} days`)
-          : null),
-      h('span', { class: 'chip' }, person.role === 'admin' ? 'Admin' : 'Member')),
+        person.active_days > 0 && person.active_days < monthDays
+          ? h('span', { class: 'chip chip--gold' }, `${person.active_days} days in the house`)
+          : null)),
     h('p', { class: `person-card__net person-card__net--${tone}` }, formatCents(net)),
     h('p', { class: 'person-card__caption' }, caption),
     h('details', { class: 'ledger' },
@@ -88,9 +87,12 @@ function personCard(person, membersById, t) {
     ));
 }
 
-function statementPanel(statement, membersById, t) {
+function statementPanel(statement, membersById, onRecord) {
   const period = statement.period;
   const people = statement.members || [];
+  const [year, month] = period.split('-').map(Number);
+  const monthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const transfers = statement.suggested_transfers || [];
   return h('div', { class: 'stack' },
     h('div', { class: 'spread' },
       h('div', {},
@@ -104,13 +106,18 @@ function statementPanel(statement, membersById, t) {
             if (event.target.value) location.assign(`/money?tab=statement&period=${encodeURIComponent(event.target.value)}`);
           },
         }))),
+    transfers.length ? h('section', { class: 'card card--tint' },
+      h('p', { class: 'card__eyebrow' }, 'Suggested repayments'),
+      h('h2', { class: 'card__title' }, transfers.length === 1 ? 'One payment left' : `${transfers.length} payments left`),
+      h('p', { class: 'card__body' }, 'Roost doesn’t send money. Record a payment only after it changes hands.'),
+      ...transfers.map(transfer => h('div', { class: 'repayment' },
+        h('span', {}, memberName(membersById, transfer.from_user_id), ' pays ', memberName(membersById, transfer.to_user_id)),
+        h('strong', {}, formatCents(transfer.amount_cents)),
+        button('Record', { class: 'btn btn--small', onclick: () => onRecord(transfer) }, 'check')))) : null,
     people.length
-      ? h('div', { class: 'statement-people' }, ...people.map((person) => personCard(person, membersById, t)))
+      ? h('div', { class: 'statement-people' }, ...people.map(person => personCard(person, membersById, monthDays)))
       : emptyState('No one to split with yet', 'Invite a housemate or partner from Settings, then add a bill.'),
-    h('div', { class: 'card card--tint card--flat' },
-      h('p', { class: 'card__body' }, 'A positive number means the house paid that person back. A negative number means they still owe the house. Line items show every charge and every bill payment underneath.'),
-      h('div', { class: 'cluster' },
-        h('a', { class: 'btn btn--small', href: '/money?tab=settlements' }, 'Record a settlement'))));
+    h('p', { class: 'small muted' }, 'Positive balances are owed to that person. Negative balances are what they still owe.'));
 }
 
 function billRow(bill, membersById, onEdit, onArchive) {
@@ -139,8 +146,8 @@ function shareInputs(rule, members, bill = null) {
   const wrap = h('div', { class: 'share-editor' });
   if (rule === 'equal' || rule === 'present_this_month') {
     wrap.appendChild(h('p', { class: 'field__hint' }, rule === 'equal'
-      ? 'Split equally between everyone who was in the house during that month, prorated by the days they were here.'
-      : 'Split equally between everyone present in that month. Mid-month joiners pay a full share; use Equal split to prorate.'));
+      ? 'Split equally between everyone in the house on the due date.'
+      : 'Split equally between everyone present that month. Mid-month joiners pay a full share; use Equal split to share from the due date.'));
     return wrap;
   }
   for (const member of members) {
@@ -251,14 +258,18 @@ function billDialog({ app, members, bill = null, onSaved }) {
   });
 }
 
-function settlementDialog({ app, members, onSaved }) {
+function settlementDialog({ app, members, onSaved, month, transfer }) {
   const errorEl = h('div', { class: 'banner banner--danger', role: 'alert', hidden: true });
   const from = h('select', { class: 'select', required: true }, ...members.map((m) => h('option', { value: String(m.id) }, m.display_name)));
   const to = h('select', { class: 'select', required: true }, ...members.map((m) => h('option', { value: String(m.id) }, m.display_name)));
   const amount = h('input', { class: 'input', type: 'number', required: true, min: '0.01', step: '0.01', inputmode: 'decimal', placeholder: '40.00' });
-  const period = h('input', { class: 'input', type: 'month', value: todayPeriod(), required: true });
+  const period = h('input', { class: 'input', type: 'month', value: month, required: true });
   const note = h('input', { class: 'input', type: 'text', maxlength: 300, placeholder: 'Bank transfer' });
-  if (members.length > 1) to.value = String(members[1].id);
+  if (transfer) {
+    from.value = String(transfer.from_user_id);
+    to.value = String(transfer.to_user_id);
+    amount.value = (transfer.amount_cents / 100).toFixed(2);
+  } else if (members.length > 1) to.value = String(members[1].id);
   const form = h('form', { class: 'form', novalidate: true },
     errorEl,
     h('div', { class: 'form__row form__row--two' }, field('Who paid', from, { forId: 'settle-from' }), field('Who received', to, { forId: 'settle-to' })),
@@ -303,6 +314,11 @@ export async function renderMoneyView(ctx) {
   ]);
   const members = householdResult.data.members || [];
   const membersById = memberMap([...members, ...(statementResult.data.members || [])]);
+  const record = transfer => settlementDialog({
+    app, month: period, transfer,
+    members: Array.from(membersById, ([id, member]) => ({ id, display_name: member.display_name })),
+    onSaved: () => app.renderRoute(),
+  });
   const bills = billsResult.data;
   const settlements = settlementsResult.data;
   const head = pageHead({
@@ -311,7 +327,7 @@ export async function renderMoneyView(ctx) {
     lede: t('money.lede'),
     actions: [
       button('Add bill', { class: 'btn btn--primary', onclick: () => billDialog({ app, members, onSaved: () => app.renderRoute() }) }, 'plus'),
-      button('Record settlement', { class: 'btn', onclick: () => settlementDialog({ app, members, onSaved: () => app.renderRoute() }) }, 'check'),
+      button('Record settlement', { class: 'btn', onclick: () => record() }, 'check'),
     ],
   });
   let body;
@@ -343,12 +359,16 @@ export async function renderMoneyView(ctx) {
           : emptyState('No settlements this month', 'When someone pays another person back, record it here so the statement can settle to zero.')),
       h('p', { class: 'small muted' }, 'Settlement history is immutable. Record a correction as a new settlement instead of editing an old one.'));
   } else {
-    body = statementPanel(statementResult.data, membersById, t);
+    body = statementPanel(statementResult.data, membersById, record);
   }
   const node = h('div', {}, head, moneyTabs(tab, period), body);
   const newParam = params.get('new');
-  if (newParam === 'bill' && members.length) {
-    setTimeout(() => billDialog({ app, members, onSaved: () => app.renderRoute() }), 0);
+  if (newParam === 'bill' && members.length && ctx.isCurrent()) {
+    params.delete('new');
+    history.replaceState({}, '', params.size ? `/money?${params}` : '/money');
+    setTimeout(() => {
+      if (ctx.isCurrent()) billDialog({ app, members, onSaved: () => app.renderRoute() });
+    }, 0);
   }
   return node;
 }

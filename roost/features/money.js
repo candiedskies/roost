@@ -3,7 +3,7 @@ import { HttpError, optionalString, parseDateOnly, parsePeriod, requireInt, requ
 import {
   activeDaysInPeriod, addDays, daysInMonth, parseYmd, periodBounds, periodOf, todayUtc,
 } from '../lib/dates.js';
-import { allocateCents } from '../lib/money.js';
+import { allocateCents, suggestedPayments } from '../lib/money.js';
 import {
   activeMemberRows, memberById, requireActiveMember, requireModule, requireUser,
 } from './helpers.js';
@@ -110,20 +110,12 @@ function publicBill(db, row) {
   };
 }
 
-function weightsForBill(bill, period, members, shares) {
-  const { days } = periodBounds(period);
+function weightsForBill(bill, members, shares) {
   const byUser = new Map(shares.map((s) => [s.user_id, s]));
   return members.map((member) => {
-    const fraction = Number(member.active_days) / days;
-    if (bill.split_rule === 'present_this_month') return 1;
-    if (bill.split_rule === 'equal') return member.active_days;
-    if (bill.split_rule === 'percentage') {
-      const share = byUser.get(member.id);
-      const percent = share?.percent ?? 0;
-      return percent * fraction;
-    }
-    if (bill.split_rule === 'custom') return (byUser.get(member.id)?.custom_cents ?? 0) * fraction;
-    return 0;
+    if (bill.split_rule === 'percentage') return byUser.get(member.id)?.percent ?? 0;
+    if (bill.split_rule === 'custom') return byUser.get(member.id)?.custom_cents ?? 0;
+    return 1;
   });
 }
 
@@ -132,20 +124,23 @@ function ensureCharges(db, period) {
   try {
     const bills = db.prepare('SELECT * FROM bills WHERE active = 1 ORDER BY id').all();
     const insert = db.prepare(`
-      INSERT OR IGNORE INTO bill_charges (bill_id, due_date, period, user_id, amount_cents)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO bill_charges (bill_id, due_date, period, user_id, amount_cents, payer_user_id, bill_name)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
+    const residents = membersForPeriod(db, period);
     for (const bill of bills) {
       const shares = sharesForBill(db, bill.id);
       for (const dueDate of billOccurrences(bill, period)) {
         const already = db.prepare('SELECT COUNT(*) AS n FROM bill_charges WHERE bill_id = ? AND due_date = ?').get(Number(bill.id), dueDate);
         if (Number(already.n) > 0) continue;
-        const members = membersForPeriod(db, period);
-        if (!members.length) continue;
-        const weights = weightsForBill(bill, period, members, shares);
+        const members = residents.filter(member =>
+          bill.split_rule === 'present_this_month' || (member.joined_at.slice(0, 10) <= dueDate
+            && (!member.left_at || member.left_at.slice(0, 10) >= dueDate)));
+        const weights = weightsForBill(bill, members, shares);
+        if (!weights.some(weight => weight > 0)) continue;
         const allocated = allocateCents(Number(bill.amount_cents), weights);
         for (let i = 0; i < members.length; i++) {
-          if (allocated[i] > 0) insert.run(Number(bill.id), dueDate, period, members[i].id, allocated[i]);
+          if (allocated[i] > 0) insert.run(bill.id, dueDate, period, members[i].id, allocated[i], bill.payer_user_id, bill.name);
         }
       }
     }
@@ -160,8 +155,8 @@ export function statementForPeriod(db, period) {
   ensureCharges(db, period);
   const chargeRows = db.prepare(`
     SELECT c.id, c.bill_id, c.due_date, c.period, c.user_id, c.amount_cents,
-           b.name AS bill_name, b.payer_user_id, b.split_rule
-    FROM bill_charges c JOIN bills b ON b.id = c.bill_id
+           c.bill_name, c.payer_user_id
+    FROM bill_charges c
     WHERE c.period = ? ORDER BY c.due_date, c.bill_id, c.user_id
   `).all(period);
 
@@ -263,6 +258,7 @@ export function statementForPeriod(db, period) {
   return {
     period,
     members,
+    suggested_transfers: suggestedPayments(members),
     settlements: settlements.map((s) => ({
       id: Number(s.id),
       from_user_id: Number(s.from_user_id),

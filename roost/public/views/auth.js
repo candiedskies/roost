@@ -188,6 +188,7 @@ export async function renderJoinView(app, token) {
         display_name: displayName.value.trim(),
         password: password.value,
       } });
+      history.replaceState({}, '', '/');
       app.setSession({ ...result.data, csrfToken: app.state.session?.csrfToken });
     } catch (error) {
       showFormError(errorEl, error.message || 'Could not join the household.');

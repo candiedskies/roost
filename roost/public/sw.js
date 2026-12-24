@@ -1,5 +1,5 @@
 /* Roost service worker: app shell only. API responses always go to the network. */
-const CACHE = 'roost-shell-v1';
+const CACHE = 'roost-shell-v2';
 const SHELL = [
   '/', '/index.html', '/styles.css', '/app.js', '/api.js', '/ui.js', '/i18n.js',
   '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
@@ -8,7 +8,8 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  const files = SHELL.map(path => new Request(path, { cache: 'reload' }));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(files)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -28,7 +29,8 @@ self.addEventListener('fetch', (event) => {
     }).catch(() => caches.match('/index.html')));
     return;
   }
-  event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+  // Revalidate code and translations on upgrades instead of reusing the browser's old HTTP cache.
+  event.respondWith(caches.match(request).then((cached) => cached || fetch(request, { cache: 'no-cache' }).then((response) => {
     if (response.ok) {
       const copy = response.clone();
       caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});

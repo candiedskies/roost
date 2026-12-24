@@ -159,7 +159,7 @@ function checkinCard(card, t) {
     className: 'span-half',
     body: [
       h('p', { class: 'card__body' }, card.enabled
-        ? (card.done ? 'Your note is saved for this week. Change it any time before the week turns.' : 'A short note about the week, what felt good and what needs room.')
+        ? (card.done ? 'Your answers are saved. You can edit them until Monday.' : 'Share a highlight, a challenge and one thing you need next week.')
         : 'Optional and off by default. Turn it on in Settings when you want a weekly pause.'),
     ],
     footer: h('div', { class: 'cluster' },

@@ -34,7 +34,7 @@
   "mode.couple.memberWord": "partner",
   "mode.couple.membersWord": "partners",
   "mode.couple.setupTitle": "Set up your space for two",
-  "mode.couple.setupBody": "Every part of the app is shaped for two equal people. Relationship features are on, and there is no admin section.",
+  "mode.couple.setupBody": "Share dates, memories and goals. You and your partner have equal access.",
   "common.today": "today",
   "common.tomorrow": "tomorrow",
   "common.yesterday": "yesterday",
@@ -94,7 +94,7 @@
   "settings.members": "Members",
   "settings.invite": "Invite someone",
   "settings.weeklyCheckin": "Weekly check-in",
-  "weeklyCheckin.help": "Off by default. Turn it on only if you want a weekly note on the home screen.",
+  "weeklyCheckin.help": "Answer three questions each week. You can read each other’s replies without overwriting them.",
   "settings.export": "Export household data",
   "settings.leave": "Leave household",
   "settings.delete": "Delete household data",
@@ -102,5 +102,5 @@
   "settings.householdName": "Household name",
   "settings.mode": "Mode",
   "settings.adminOnly": "Owner controls are shown in this mode.",
-  "settings.adminHidden": "Admin-only surfaces are hidden in this mode. Both partners have equal access."
+  "settings.adminHidden": "Both partners have equal access."
 }

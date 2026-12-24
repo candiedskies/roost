@@ -7,6 +7,7 @@ COPY roost/ ./roost/
 COPY scripts/ ./scripts/
 COPY test/ ./test/
 USER node
+RUN find roost/public -name '*.js' -print0 | xargs -0 -n1 node --check
 RUN node scripts/check-migrations.js && node --test test/*.test.js
 
 FROM base AS runtime
