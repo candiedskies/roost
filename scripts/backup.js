@@ -1,23 +1,35 @@
 #!/usr/bin/env node
 /** Make a consistent SQLite backup using VACUUM INTO. */
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { openDb, closeDb, defaultDbPath } from '../roost/db.js';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import { defaultDbPath } from '../roost/db.js';
 
 export function backupDatabase({ dbPath = defaultDbPath(), outPath } = {}) {
   if (!outPath) throw new Error('An output path is required.');
-  mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
-  if (existsSync(outPath)) rmSync(outPath);
-  const db = openDb(dbPath);
+  // A typo in --db must not create a new household or trigger migrations.
+  const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
-    db.exec(`VACUUM INTO '${String(outPath).replaceAll("'", "''")}'`);
+    if (!db.prepare('SELECT id FROM households WHERE id = 1').get()) {
+      throw new Error('The source is not a Roost household.');
+    }
+    mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true, mode: 0o700 });
+    // VACUUM INTO accepts an empty file. Reserve it exclusively, even for aliases of the source.
+    closeSync(openSync(outPath, 'wx', 0o600));
+    try {
+      db.prepare('VACUUM INTO ?').run(outPath);
+    } catch (error) {
+      rmSync(outPath, { force: true });
+      throw error;
+    }
   } finally {
-    closeDb(db);
+    db.close();
   }
   return outPath;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const read = (flag) => {
     const at = args.indexOf(flag);

@@ -3,7 +3,7 @@
 import { openDb, closeDb, defaultDbPath } from '../roost/db.js';
 import { hashPassword } from '../roost/lib/password.js';
 import { defaultsForMode, isHouseholdMode, modeRules } from '../roost/mode.js';
-import { todayUtc, periodOf, addDays, formatYmd } from '../roost/lib/dates.js';
+import { todayUtc, periodOf, addDays } from '../roost/lib/dates.js';
 
 const args = process.argv.slice(2);
 const read = (flag, fallback = null) => {
@@ -17,13 +17,6 @@ if (!isHouseholdMode(mode)) {
 }
 const dbPath = read('--db', defaultDbPath());
 const db = openDb(dbPath);
-const existing = Number(db.prepare('SELECT COUNT(*) AS n FROM users').get().n);
-if (existing > 0) {
-  console.error('This database already has users. Use a fresh ROOST_DB_PATH for the demo.');
-  closeDb(db);
-  process.exit(1);
-}
-
 const today = todayUtc();
 const monthStart = `${periodOf(today)}-01`;
 const passwordHash = await hashPassword('roostdemo');
@@ -31,11 +24,16 @@ const names = mode === 'couple'
   ? [['alex', 'Alex'], ['jamie', 'Jamie']]
   : [['alex', 'Alex'], ['sam', 'Sam'], ['priya', 'Priya'], ['noah', 'Noah']];
 
+// Check after taking the write lock: setup or another seed could finish during hashing.
 db.exec('BEGIN IMMEDIATE');
 try {
+  if (db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
+    throw new Error('This database already has users. Use a fresh ROOST_DB_PATH for the demo.');
+  }
+  const rules = modeRules(mode);
   db.prepare(`
     UPDATE households SET name = ?, mode = ?, weekly_checkin_enabled = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = 1
-  `).run(mode === 'couple' ? 'Juniper Flat' : 'Alder Street 12', mode, mode === 'couple' ? 0 : 0);
+  `).run(mode === 'couple' ? 'Juniper Flat' : 'Alder Street 12', mode, rules.checkinsDefault ? 1 : 0);
   db.prepare('DELETE FROM household_modules').run();
   const insertModule = db.prepare('INSERT INTO household_modules (module_key, enabled) VALUES (?, ?)');
   for (const item of defaultsForMode(mode)) insertModule.run(item.key, item.enabled ? 1 : 0);
@@ -44,7 +42,6 @@ try {
     VALUES (?, ?, ?, ?, ?, ?)
   `);
   const colors = ['#8B7355', '#A65D57', '#5D7A8A', '#6B7A5D'];
-  const rules = modeRules(mode);
   const ids = {};
   for (let i = 0; i < names.length; i++) {
     const [username, displayName] = names[i];
@@ -90,14 +87,27 @@ try {
     const insertMemory = db.prepare(`
       INSERT INTO memories (title, body, occurred_on, created_by) VALUES (?, ?, ?, ?)
     `);
-    insertMemory.run('First weekend away', 'A tiny cabin, too much rain, one very good card game.', '2024-06-15', ids.alex);
+    const pastYear = Number(today.slice(0, 4)) - (today.endsWith('-02-29') ? 4 : 2);
+    insertMemory.run('First weekend away', 'A tiny cabin, too much rain, one very good card game.', `${pastYear}${today.slice(4)}`, ids.alex);
     insertMemory.run('The blue kitchen', 'We painted it twice and kept the second colour.', '2023-06-15', ids.jamie);
+    db.prepare(`
+      INSERT INTO journal_entries (entry_date, title, body, mood, created_by) VALUES (?, ?, ?, ?, ?)
+    `).run(addDays(today, -1), 'Pasta night', 'Jamie made the sauce. I finally got the dough right.', 'great', ids.alex);
     db.prepare(`
       INSERT INTO together_ideas (title, notes, proposed_by) VALUES (?, ?, ?)
     `).run('Coast day trip', 'Take the early train and come back after sunset.', ids.alex);
     db.prepare(`
       INSERT INTO goals (title, target_count, current_count, unit, created_by) VALUES (?, ?, ?, ?, ?)
     `).run('Cook at home together', 12, 3, 'dinners', ids.jamie);
+  }
+
+  const logCompletion = db.prepare(`
+    INSERT INTO chore_completions (chore_id, completed_by, points, completed_at)
+    VALUES (?, ?, ?, ?)
+  `);
+  const chores = db.prepare('SELECT * FROM chores ORDER BY id').all();
+  for (const [index, chore] of chores.entries()) {
+    logCompletion.run(chore.id, chore.assigned_user_id, chore.points, `${addDays(today, -index - 1)}T17:30:00Z`);
   }
 
   const insertSupply = db.prepare('INSERT INTO supplies (name, quantity, par_level, created_by) VALUES (?, ?, ?, ?)');

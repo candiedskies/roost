@@ -1,10 +1,17 @@
 # Roost
 
-Roost is a self-hosted household planner for roommates and couples. Each instance serves one household. Share bills, rotate chores, maintain a shopping list, and keep notes and a calendar together. Couple mode also includes shared goals, memories and a journal.
+Roost is a self-hosted household planner for roommates and couples. Each instance serves one household. Share bills, assign and swap chores, maintain a shopping list, and keep notes and a calendar together. Couple mode also includes shared goals, memories and a journal.
 
 ## Start a household
 
-With Docker Compose, run `docker compose up -d --build` and open <http://localhost:3000>. Choose a household mode and create the first account before granting other people access. Compose binds to localhost by default. Use an HTTPS reverse proxy for remote access.
+With Docker Compose v2, run these commands from the repository root:
+
+```sh
+# Optional: copy .env.example to .env to customize the host port or HTTPS settings.
+docker compose up -d --build --wait
+```
+
+Open <http://localhost:3000>, select a mode and create the first account before sharing access. Compose binds to localhost by default. See the [self-host guide](docs/SELF-HOST.md) to try a disposable demo, set up remote access, back up data, restore a household or update Roost.
 
 Alternatively, use Node.js 24 with built-in SQLite. No dependency installation or frontend build is required.
 
@@ -18,15 +25,7 @@ The server defaults to all interfaces on port 3000. Set `PORT` to use a differen
 
 Roost creates `data/roost.db` at startup, or uses `ROOST_DB_PATH` if set. Compose stores the database in a named volume at `/data`. Use persistent storage for real households: a container with only temporary storage, including a cloud preview, can lose all data on restart. Don't point Roost at a Yuvomi database.
 
-With Node, run `npm run backup` to write a snapshot to `backups/`. With Compose, use a unique filename and copy the snapshot off the volume:
-
-```sh
-snapshot="roost-$(date +%Y%m%d-%H%M%S).db"
-docker compose exec roost node scripts/backup.js --out "/data/$snapshot"
-docker compose cp "roost:/data/$snapshot" "./$snapshot"
-```
-
-Keep snapshots private. They contain household data and account information.
+With Node, run `npm run backup` to write a snapshot to `backups/`. For Docker, follow the [backup and restore instructions](docs/SELF-HOST.md#back-up-a-running-household). Keep snapshots private. They contain household data and account information.
 
 ## Development
 

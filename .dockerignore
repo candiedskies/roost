@@ -5,7 +5,9 @@
 !roost/
 !roost/**
 !scripts/
-!scripts/backup.js
+!scripts/*.js
+!test/
+!test/*.js
 **/.env*
 **/*.db*
 **/*.sqlite*
