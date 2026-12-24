@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Roost">
+  <rect width="64" height="64" rx="15" fill="#2F3A2C"/>
+  <path d="M15 39c5 7 13 10 17 10s12-3 17-10" fill="none" stroke="#E7D6B8" stroke-width="4" stroke-linecap="round"/>
+  <path d="M20 34c2-8 6-12 12-12s10 4 12 12" fill="none" stroke="#C96B4B" stroke-width="4" stroke-linecap="round"/>
+  <path d="M27 29c1-2 3-4 5-4s4 2 5 4" fill="none" stroke="#E7D6B8" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="32" cy="37" r="3.5" fill="#E7D6B8"/>
+</svg>

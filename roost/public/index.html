@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Roost keeps shared bills, chores and home life in one calm place for roommates and couples.">
+  <meta name="theme-color" content="#F2E8D5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1C1A15" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Roost">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+  <title>Roost</title>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div id="app" class="app-root" aria-busy="true">
+    <div class="boot" role="status">
+      <span class="boot__mark" aria-hidden="true"></span>
+      <p>Opening Roost…</p>
+    </div>
+  </div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
+  <noscript>
+    <div class="noscript">Roost needs JavaScript to open your household.</div>
+  </noscript>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

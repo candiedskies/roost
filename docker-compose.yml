@@ -1,0 +1,11 @@
+services:
+  roost:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:8080"
+    volumes:
+      - roost-data:/data
+
+volumes:
+  roost-data:

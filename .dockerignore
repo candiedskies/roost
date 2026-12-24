@@ -1,0 +1,12 @@
+*
+!package.json
+!LICENSE
+!NOTICE
+!roost/
+!roost/**
+!scripts/
+!scripts/backup.js
+**/.env*
+**/*.db*
+**/*.sqlite*
+**/node_modules

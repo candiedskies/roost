@@ -1,0 +1,12 @@
+Roost
+Copyright (c) 2026 the Roost contributors
+
+This product is a hard fork of Yuvomi (https://github.com/ulsklyc/yuvomi),
+Copyright (c) 2026 ulsklyc, used under the MIT License.
+
+The original MIT license and copyright notice are retained in LICENSE.
+The upstream source and history are available at:
+https://github.com/ulsklyc/yuvomi/tree/6be16ce5b309c410fd7d1c7e079fc54bd3d0d81a
+
+DM Sans and Fraunces are distributed under the SIL Open Font License 1.1.
+See the license files in roost/public/fonts/.

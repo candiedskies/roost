@@ -1,0 +1,19 @@
+{
+  "name": "roost",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Roost — a calm household app for roommates and couples. Bills, chores and shared life in one place.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node roost/server.js",
+    "dev": "ROOST_DEV=1 node --watch roost/server.js",
+    "test": "node --test test/*.test.js",
+    "test:migrations": "node scripts/check-migrations.js",
+    "seed:demo": "node scripts/seed-demo.js",
+    "backup": "node scripts/backup.js"
+  },
+  "license": "MIT"
+}
