@@ -30,6 +30,13 @@ const CONTROL_SCHEMA = `
     plan TEXT NOT NULL DEFAULT 'beta',
     bootstrapped_at TEXT,
     last_seen_at TEXT,
+    stripe_customer_id TEXT,
+    stripe_subscription_id TEXT,
+    stripe_price_id TEXT,
+    subscription_status TEXT,
+    current_period_end TEXT,
+    cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+    billing_updated_at TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
   );
@@ -43,7 +50,31 @@ const CONTROL_SCHEMA = `
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
   );
   CREATE INDEX IF NOT EXISTS idx_cloud_events_tenant ON cloud_events(tenant_id, id);
+  CREATE TABLE IF NOT EXISTS billing_events (
+    event_id TEXT PRIMARY KEY,
+    event_type TEXT NOT NULL,
+    tenant_id TEXT,
+    processed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  );
 `;
+
+const BILLING_COLUMNS = [
+  ['stripe_customer_id', 'TEXT'],
+  ['stripe_subscription_id', 'TEXT'],
+  ['stripe_price_id', 'TEXT'],
+  ['subscription_status', 'TEXT'],
+  ['current_period_end', 'TEXT'],
+  ['cancel_at_period_end', 'INTEGER NOT NULL DEFAULT 0'],
+  ['billing_updated_at', 'TEXT'],
+];
+
+function migrateControlDb(db) {
+  const columns = new Set(db.prepare('PRAGMA table_info(tenants)').all().map((column) => column.name));
+  for (const [name, definition] of BILLING_COLUMNS) {
+    if (!columns.has(name)) db.exec(`ALTER TABLE tenants ADD COLUMN ${name} ${definition}`);
+  }
+  db.exec('PRAGMA user_version = 1');
+}
 
 export function cloudDataDir(env = process.env) {
   return path.resolve(env.ROOST_CLOUD_DATA_DIR || path.join(defaultDataDir(), 'cloud'));
@@ -78,6 +109,7 @@ export function openControlDb(dataDir = cloudDataDir()) {
   db.exec('PRAGMA synchronous = NORMAL');
   db.exec('PRAGMA busy_timeout = 5000');
   db.exec(CONTROL_SCHEMA);
+  migrateControlDb(db);
   chmodSync(path.join(dataDir, 'cloud.db'), 0o600);
   return db;
 }
@@ -111,6 +143,7 @@ export function publicTenant(row) {
     status_reason: row.status_reason || null,
     plan: row.plan,
     bootstrapped_at: row.bootstrapped_at || null,
+    cancel_at_period_end: Number(row.cancel_at_period_end) === 1,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };

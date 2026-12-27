@@ -1,7 +1,7 @@
 /** Authentication and first-run setup. */
 import { HttpError, requireString } from '../lib/http.js';
 import { hashPassword, verifyPassword } from '../lib/password.js';
-import { modeRules, defaultsForMode, isHouseholdMode, publicMode } from '../mode.js';
+import { canUseAdminSurfaces, modeRules, defaultsForMode, isHouseholdMode, publicMode } from '../mode.js';
 import {
   CSRF_COOKIE, SESSION_COOKIE, capsuleUser, clearSessionCookie, createSession, destroyCurrentSession,
   ensureCsrf, hashToken, setSessionCookie, verifyBootstrapToken,
@@ -26,7 +26,7 @@ function sessionPayload(ctx, user) {
   };
 }
 
-export function registerAuthRoutes(router) {
+export function registerAuthRoutes(router, { bootstrap = undefined, setupAllowed = true } = {}) {
   router.get('/api/v1/auth/session', (ctx) => {
     return sessionPayload(ctx, ctx.user);
   });
@@ -131,6 +131,29 @@ export function registerAuthRoutes(router) {
     const session = createSession(ctx.db, created.id);
     setSessionCookie(ctx.req, ctx.res, session);
     return sessionPayload(ctx, created);
+  });
+
+  router.get('/api/v1/cloud/billing', (ctx) => {
+    if (!ctx.user) throw new HttpError(401, 'Please sign in to continue.', 'auth_required');
+    if (!ctx.billing) return { data: { enabled: false } };
+    return { data: { ...ctx.billing.status(), can_manage: canUseAdminSurfaces(ctx.rules, ctx.user) } };
+  });
+
+  router.post('/api/v1/cloud/billing/checkout', async (ctx) => {
+    if (!ctx.user) throw new HttpError(401, 'Please sign in to continue.', 'auth_required');
+    if (!ctx.billing) throw new HttpError(503, 'Billing is not configured on this server.', 'billing_disabled');
+    if (!canUseAdminSurfaces(ctx.rules, ctx.user)) throw new HttpError(403, 'Only an administrator can manage billing.', 'admin_required');
+    const plan = requireString(ctx.body.plan, 'plan', { min: 1, max: 20 });
+    const result = await ctx.billing.checkout(plan);
+    return { data: result };
+  });
+
+  router.post('/api/v1/cloud/billing/portal', async (ctx) => {
+    if (!ctx.user) throw new HttpError(401, 'Please sign in to continue.', 'auth_required');
+    if (!ctx.billing) throw new HttpError(503, 'Billing is not configured on this server.', 'billing_disabled');
+    if (!canUseAdminSurfaces(ctx.rules, ctx.user)) throw new HttpError(403, 'Only an administrator can manage billing.', 'admin_required');
+    const result = await ctx.billing.portal();
+    return { data: result };
   });
 }
 

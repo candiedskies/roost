@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb, closeDb } from '../db.js';
 import { createApp, DEFAULT_PUBLIC_DIR } from '../app.js';
 import { HttpError, readBody, sendEmpty, sendError, sendJson } from '../lib/http.js';
+import { billingConfig, createBilling } from './billing.js';
 import {
   cloudDataDir, getTenantById, getTenantRow,
   householdDbDir, markTenantActiveIfBootstrapped, normalizeDomain, openControlDb,
@@ -118,6 +119,24 @@ function sendFile(res, file, cache = 'no-cache') {
   res.end(data);
 }
 
+function readRawBody(req, maxBytes = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new HttpError(413, 'Request body is too large.', 'too_large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
 function notFoundTenant(res, wantsJson) {
   if (wantsJson) {
     return sendJson(res, 404, { error: 'No household lives at that address.', code: 'tenant_not_found' });
@@ -136,6 +155,7 @@ export function createCloudGateway({
   trustProxy = undefined,
   publicDir = CLOUD_PUBLIC_DIR,
   appPublicDir = DEFAULT_PUBLIC_DIR,
+  billing = undefined,
 } = {}) {
   const envConfig = gatewayConfig(process.env);
   const resolvedDomain = normalizeDomain(domain ?? envConfig.domain);
@@ -161,6 +181,16 @@ export function createCloudGateway({
     signupEnabled: envConfig.signupEnabled,
   };
   const controlDb = openControlDb(dataDir);
+  const billingService = createBilling({
+    controlDb,
+    config: { ...billingConfig(process.env), ...(billing?.config || {}) },
+    domain: config.domain,
+    scheme: config.scheme,
+    publicPort: config.publicPort,
+    apiBase: billing?.apiBase,
+    fetchImpl: billing?.fetchImpl,
+    now: billing?.now,
+  });
   const apps = new Map();
   const allowSignup = createRateLimiter();
   const cloudPageRoot = path.resolve(publicDir);
@@ -183,6 +213,11 @@ export function createCloudGateway({
       bootstrap: { enabled: true, secret: row.bootstrap_secret },
       setupAllowed: false,
       suspended: () => getTenantById(controlDb, row.id)?.status === 'suspended',
+      billing: {
+        status: () => billingService.statusFor(getTenantRow(controlDb, row.slug) || row),
+        checkout: async (plan) => billingService.createCheckout(getTenantRow(controlDb, row.slug) || row, plan),
+        portal: async () => billingService.createPortal(getTenantRow(controlDb, row.slug) || row),
+      },
     });
     const entry = { tenantId: row.id, db, app };
     apps.set(row.slug, entry);
@@ -209,7 +244,14 @@ export function createCloudGateway({
     if (pathname === '/api/v1/cloud/config' && method === 'GET') {
       return sendJson(res, 200, { data: {
         domain: config.domain, scheme: config.scheme, public_port: config.publicPort, signup_enabled: config.signupEnabled,
+        billing_enabled: billingService.enabled,
       } });
+    }
+    if (pathname === '/api/v1/cloud/stripe/webhook') {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed.', code: 405 });
+      const raw = await readRawBody(req);
+      const result = await billingService.handleWebhook(raw, req.headers['stripe-signature']);
+      return sendJson(res, 200, { received: true, duplicate: result.duplicate, ignored: Boolean(result.ignored) });
     }
     if (pathname === '/api/v1/cloud/signup') {
       if (method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed.', code: 405 });
@@ -286,6 +328,7 @@ export function createCloudGateway({
   handle.dataDir = dataDir;
   handle.domain = config.domain;
   handle.controlDb = controlDb;
+  handle.billing = billingService;
   return handle;
 }
 
@@ -302,6 +345,6 @@ export function createCloudHttpServer(options = {}) {
     });
   });
   server.on('close', () => gateway.close());
-  server.cloud = { dataDir: gateway.dataDir, domain: gateway.domain, close: gateway.close };
+  server.cloud = { dataDir: gateway.dataDir, domain: gateway.domain, close: gateway.close, billing: gateway.billing };
   return server;
 }

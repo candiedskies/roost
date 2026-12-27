@@ -36,6 +36,11 @@
       signupForm.querySelectorAll('input, button').forEach((node) => { node.disabled = true; });
       showError(signupError, 'New household signup is paused for now. Already have an address? Open it below.');
     }
+    const billingNote = document.getElementById('billing-note');
+    if (billingNote && config.billing_enabled === true) {
+      billingNote.textContent = 'Subscriptions are available after setup. The owner can start the trial and manage billing inside Settings.';
+      billingNote.hidden = false;
+    }
   }
 
   function slugify(value) {

@@ -116,10 +116,10 @@ function rateLimiter() {
   };
 }
 
-function createContext({ req, res, url, params, body, db, user, rules, schemaVersion, limit, ip, now, today, suspended, bootstrap, setupAllowed }) {
+function createContext({ req, res, url, params, body, db, user, rules, schemaVersion, limit, ip, now, today, suspended, bootstrap, setupAllowed, billing }) {
   return {
     req, res, url, params, query: queryObject(url), body, db, user, rules, schemaVersion, ip, now, today,
-    rateLimit: limit, suspended, bootstrap, setupAllowed,
+    rateLimit: limit, suspended, bootstrap, setupAllowed, billing,
     withTx: (fn) => withTx(db, fn),
   };
 }
@@ -156,11 +156,12 @@ export function createApp({
   suspended = undefined,
   bootstrap = undefined,
   setupAllowed = true,
+  billing = undefined,
 } = {}) {
   if (!db) throw new Error('createApp needs a database');
   const router = createRouter();
   const limit = rateLimiter();
-  registerAuthRoutes(router);
+  registerAuthRoutes(router, { bootstrap, setupAllowed });
   registerHouseholdRoutes(router);
   registerMoneyRoutes(router);
   registerChoresRoutes(router);
@@ -213,7 +214,7 @@ export function createApp({
         : suspended !== undefined ? Boolean(suspended) : isSuspended();
       const isBootstrap = pathname === '/api/v1/auth/bootstrap' && method === 'POST';
       if (method !== 'GET' && method !== 'HEAD' && !isBootstrap) requireCsrf(req);
-      if (suspendedNow && method !== 'GET' && method !== 'HEAD' && !isBootstrap && !['/api/v1/auth/login', '/api/v1/auth/logout'].includes(pathname)) {
+      if (suspendedNow && method !== 'GET' && method !== 'HEAD' && !isBootstrap && !['/api/v1/auth/login', '/api/v1/auth/logout', '/api/v1/cloud/billing/checkout', '/api/v1/cloud/billing/portal'].includes(pathname)) {
         throw new HttpError(402, 'Your household is read-only until the subscription is active again. Export still works.', 'subscription_suspended');
       }
       const body = method === 'GET' || method === 'HEAD' ? {} : await readBody(req);
@@ -225,7 +226,7 @@ export function createApp({
         req, res, url, params: match.params, body, db, user, rules,
         schemaVersion: Number(schemaVersion), limit, ip: clientIp(req),
         now: nowIso(), today: todayUtc(),
-        suspended: suspendedNow, bootstrap: bootstrapConfig, setupAllowed,
+        suspended: suspendedNow, bootstrap: bootstrapConfig, setupAllowed, billing,
       });
       const result = await match.route.handler(ctx);
       if (!res.writableEnded) {

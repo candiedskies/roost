@@ -2,7 +2,7 @@
 
 Roost Cloud is an optional multi-household gateway for running a small hosted Roost. One process serves the signup page at your apex domain and routes each household to its own subdomain. Every household gets a separate SQLite database, its own bootstrap secret and its own login sessions. Nothing from one household is mounted into another household’s app.
 
-This is the hosting foundation, not a complete billing system. New households start on the `beta` plan. Operators can make a household read-only with `suspend` and restore access with `resume`; there is no payment provider or automatic invoice collection yet.
+This is the hosting foundation, not a complete billing system. New households start on the `beta` plan. Operators can make a household read-only with `suspend` and restore access with `resume`. Optional Stripe billing adds subscription checkout, signed webhooks and a customer portal; leave the Stripe settings empty to keep the manual beta flow.
 
 ## What it includes
 
@@ -80,6 +80,11 @@ Open `https://example.com`, create a household, and verify that its `https://<sl
 | `ROOST_CLOUD_MAINTENANCE` | `1` in Compose | Run the scheduled snapshot, verification and pruning loop inside the gateway. Set `0` to disable it. |
 | `ROOST_CLOUD_MAINTENANCE_MINUTES` | `1440` | Minutes between maintenance passes. Minimum 5. The first pass runs shortly after startup. |
 | `ROOST_CLOUD_ALERT_WEBHOOK` | none | HTTPS endpoint receives `cloud.maintenance_failed` JSON when a scheduled pass fails. It never receives household contents. |
+| `STRIPE_SECRET_KEY` | none | Stripe secret API key. Enables billing together with the webhook secret and at least one price. |
+| `STRIPE_WEBHOOK_SECRET` | none | Signing secret for the Stripe webhook endpoint. |
+| `STRIPE_PRICE_MONTHLY` | none | Stripe Price ID for the monthly subscription. |
+| `STRIPE_PRICE_YEARLY` | none | Stripe Price ID for the yearly subscription. |
+| `ROOST_CLOUD_TRIAL_DAYS` | `14` | Trial days added on first Stripe Checkout. Set `0` for no trial. |
 | `ROOST_SECURE_COOKIES` | automatic | Set to `true` when everyone uses HTTPS. |
 | `ROOST_TRUST_PROXY` | `0` | Set only behind a proxy that replaces forwarded headers. |
 
@@ -178,10 +183,29 @@ node scripts/cloud.js remove alder-house --confirm alder-house
 
 `remove` deletes the household database and its route. Stop the gateway before removing a household so no cached connection writes to the old file. `restore` and `remove` should not run while the gateway is serving.
 
+## Subscription billing with Stripe
+
+Billing is optional and stays disabled until `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and at least one of `STRIPE_PRICE_MONTHLY` or `STRIPE_PRICE_YEARLY` are set. With billing enabled, the household owner sees a **Cloud billing** card in Settings with **Subscribe monthly**, **Subscribe yearly** and **Manage billing** actions. Only the owner or a household administrator can open Checkout or the billing portal. Roost never stores card details.
+
+Configure the Stripe webhook endpoint as `https://<apex>/api/v1/cloud/stripe/webhook` with events:
+
+- `checkout.session.completed`
+- `customer.subscription.created`
+- `customer.subscription.updated`
+- `customer.subscription.deleted`
+- `customer.subscription.paused`
+- `customer.subscription.resumed`
+- `invoice.payment_failed`
+- `invoice.paid`
+
+Webhook signatures are checked with the raw request body and rejected when older than five minutes. Duplicate event IDs are acknowledged without repeating side effects. `invoice.payment_failed` makes the household read-only with a `Billing:` reason; a later active or trialing subscription restores access. Manual operator suspensions with other reasons are never overwritten by billing webhooks. A cancelled subscription also suspends the household. Billing suspension still allows sign-in, reads, JSON export and opening the billing portal, so an owner can fix a failed payment.
+
+If no Stripe settings are present, `/api/v1/cloud/config` reports `billing_enabled: false` and the Settings card is hidden. Existing beta households keep working exactly as before. The billing event log is in `cloud.db` (`billing_events`); no card data is stored there.
+
 ## Current limits
 
 - One Node process manages all households on local disk. There is no horizontal scaling, shared database or object storage. This is sized for a small pilot on one VPS.
-- Live billing is not connected. `plan` is `beta`; suspend and resume are manual operator actions. A future billing webhook should call the same status lifecycle.
+- Live billing requires a Stripe account, products/prices and webhook delivery configured outside Roost. `plan` is `beta` until Checkout completes; suspend and resume remain available to operators. A future billing webhook should call the same status lifecycle.
 - Signup is public when enabled. There is rate limiting, but no email verification, CAPTCHA or invite gate yet. Set `ROOST_CLOUD_SIGNUP=0` for a private pilot.
 - Scheduled snapshots, verification and restore drills run in the gateway. Off-site copying, retention outside the host, alert delivery and monitoring are still operator responsibilities. A restore drill on the real host is still required before inviting households.
 - Each tenant database is snapshotted individually. Backups across households are not one global transaction.

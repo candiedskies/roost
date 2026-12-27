@@ -74,7 +74,7 @@ Open [127.0.0.1:3001](http://127.0.0.1:3001) in a separate browser profile and s
 
 ## Run a multi-household cloud gateway
 
-Roost Cloud is an optional mode of the same image. One gateway serves a signup page at your apex domain, gives each household its own subdomain and isolated SQLite database, runs scheduled verified snapshots, and supports read-only suspension plus operator backup, restore drill and verification commands. It needs wildcard DNS, a wildcard TLS certificate and persistent disk. See the [cloud guide](docs/CLOUD.md) for setup, recovery and current limits. Live payment billing is not connected yet; new households start on the `beta` plan and operators manage status from the CLI.
+Roost Cloud is an optional mode of the same image. One gateway serves a signup page at your apex domain, gives each household its own subdomain and isolated SQLite database, runs scheduled verified snapshots, and supports read-only suspension plus operator backup, restore drill and verification commands. Optional Stripe billing adds subscription checkout, signed webhooks and a billing portal. It needs wildcard DNS, a wildcard TLS certificate and persistent disk. See the [cloud guide](docs/CLOUD.md) for setup, recovery and current limits. Live payment billing is off until Stripe settings are configured; new households otherwise start on the `beta` plan and operators manage status from the CLI.
 
 ```sh
 docker compose -f docker-compose.cloud.yml up -d --build --wait

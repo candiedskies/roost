@@ -154,12 +154,84 @@ async function leaveHousehold(ctx, buttonEl) {
   }
 }
 
+function billingCard(ctx, billing) {
+  if (!billing?.enabled) return null;
+  const errorEl = h('div', { class: 'banner banner--danger', role: 'alert', hidden: true });
+  const subscription = billing.subscription_status || null;
+  const active = subscription === 'active' || subscription === 'trialing';
+  const statusLabels = {
+    active: 'Active', trialing: 'Trial', past_due: 'Payment overdue', canceled: 'Cancelled',
+    unpaid: 'Unpaid', paused: 'Paused', incomplete: 'Checkout incomplete', incomplete_expired: 'Expired',
+  };
+  const statusLabel = subscription ? (statusLabels[subscription] || subscription.replaceAll('_', ' ')) : 'No subscription yet';
+  const planLabel = billing.plan && billing.plan !== 'beta' ? billing.plan[0].toUpperCase() + billing.plan.slice(1) : 'Beta';
+  const copy = active
+    ? 'Stripe renews this subscription automatically. You can update the card, download receipts or cancel from the billing portal.'
+    : subscription === 'past_due'
+      ? 'The last payment did not complete. Update the payment method in the billing portal to restore write access.'
+      : 'Start a subscription when you are ready. Roost never stores card details; Stripe handles checkout and invoices.';
+
+  const request = async (route, buttonEl, body = {}) => {
+    errorEl.hidden = true;
+    setBusy(buttonEl, true);
+    try {
+      const result = await ctx.app.api(route, { method: 'POST', body });
+      if (!result.data?.url) throw new Error('The billing link was missing. Try again.');
+      location.assign(result.data.url);
+    } catch (error) {
+      errorEl.hidden = false;
+      errorEl.textContent = error.message || 'Billing is unavailable right now.';
+      setBusy(buttonEl, false);
+    }
+  };
+
+  const actions = [];
+  if (billing.can_manage) {
+    if (billing.has_customer && subscription && !['canceled', 'incomplete_expired'].includes(subscription)) {
+      actions.push(button('Manage billing', {
+        class: 'btn', type: 'button',
+        onclick: (event) => request('/cloud/billing/portal', event.currentTarget),
+      }, 'card'));
+    }
+    if (!['active', 'trialing', 'past_due', 'unpaid', 'paused', 'incomplete'].includes(subscription || '')) {
+      for (const plan of billing.plans || []) {
+        actions.push(button(plan === 'yearly' ? 'Subscribe yearly' : 'Subscribe monthly', {
+          class: plan === 'yearly' ? 'btn' : 'btn btn--primary', type: 'button',
+          onclick: (event) => request('/cloud/billing/checkout', event.currentTarget, { plan }),
+        }, plan === 'yearly' ? 'calendar' : 'check'));
+      }
+    }
+  }
+
+  const details = [
+    h('div', { class: 'cluster' },
+      h('span', { class: 'chip' }, `Plan: ${planLabel}`),
+      h('span', { class: `chip ${active ? 'chip--moss' : subscription ? 'chip--gold' : ''}` }, statusLabel),
+      billing.cancel_at_period_end ? h('span', { class: 'chip chip--gold' }, 'Ends at period end') : null),
+    billing.current_period_end
+      ? h('p', { class: 'small muted' }, `Current period ends ${formatDay(String(billing.current_period_end).slice(0, 10), { withYear: true })}.`)
+      : null,
+    billing.status === 'suspended' && billing.status_reason ? h('p', { class: 'small muted' }, billing.status_reason) : null,
+    !billing.can_manage ? h('p', { class: 'small muted' }, 'Only the household owner can manage the subscription.') : null,
+  ];
+
+  return h('section', { class: 'card' },
+    h('div', { class: 'card__eyebrow' }, 'Cloud billing'),
+    h('h2', { class: 'card__title' }, 'Your Roost subscription'),
+    h('p', { class: 'card__body' }, copy),
+    errorEl,
+    ...details,
+    actions.length ? h('div', { class: 'cluster' }, ...actions) : null);
+}
+
 export async function renderSettingsView(ctx) {
   const { app, t } = ctx;
   const result = await app.api('/household');
   const household = result.data;
   ctx.state.household = household;
   ctx.state.members = household.members || [];
+  let billing = null;
+  try { billing = (await app.api('/cloud/billing')).data; } catch { billing = null; }
   const canAdmin = Boolean(household.admin_surfaces);
   const equals = household.mode.permissions.hideAdminSurfaces;
   const members = household.members || [];
@@ -273,12 +345,14 @@ export async function renderSettingsView(ctx) {
         h('p', { class: 'settings-row__meta' }, 'Erase every record and start over. Requires your password.')),
       button(t('settings.delete'), { class: 'btn btn--danger', onclick: () => deleteHouseholdDialog(ctx) }, 'trash')) : null);
 
+  const billingNode = billingCard(ctx, billing);
   const body = h('div', { class: 'stack' },
     h('div', { class: 'dashboard-grid' },
       h('div', { class: 'span-half' }, nameForm, h('div', { class: 'stack' }, modeCard)),
       h('div', { class: 'span-half' }, memberCard),
       h('div', { class: 'span-half' }, checkinCard),
       h('div', { class: 'span-half' }, languageCard),
-      h('div', { class: 'span-wide' }, dataCard)));
+      h('div', { class: 'span-wide' }, dataCard),
+      billingNode ? h('div', { class: 'span-wide' }, billingNode) : null));
   return h('div', {}, head, body);
 }
