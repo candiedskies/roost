@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pricing · Roost</title>
+  <meta name="description" content="Roost is free to self-host under the MIT license. Optional Roost Cloud adds a private subdomain, isolated storage, scheduled backups and managed updates.">
+  <meta name="theme-color" content="#f2e8d5">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/cloud.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="page">
+    <header class="masthead">
+      <a class="brand" href="/" aria-label="Roost home">
+        <img src="/assets/icon.svg" width="40" height="40" alt="">
+        <span>Roost</span>
+      </a>
+      <nav class="public-nav" aria-label="Roost site">
+        <a href="/pricing" aria-current="page">Pricing</a>
+        <a href="https://github.com/candiedskies/roost#quick-start" rel="noopener">Self-host</a>
+        <a href="/status">Status</a>
+      </nav>
+    </header>
+
+    <main id="main" class="public-page">
+      <p class="eyebrow">Hosting options</p>
+      <h1>A calmer home, on your terms.</h1>
+      <p class="lede">Roost is open source and free to run yourself. If you would rather not manage a server, an optional Cloud subscription gives your household its own private address, isolated storage and routine care.</p>
+
+      <div class="pricing-grid">
+        <article class="price-card">
+          <p class="price-kicker">Open source</p>
+          <h2>Self-host</h2>
+          <p class="price-amount">Free</p>
+          <p>Run Roost on a VPS, home server, NAS or a computer you already own. The full feature set for one household is included.</p>
+          <ul>
+            <li>MIT licensed source code</li>
+            <li>Roommates and Couples modes</li>
+            <li>Bills, statements, repayments and chores</li>
+            <li>Journal, memories, dates, ideas and goals</li>
+            <li>Docker Compose and Node.js 24 setup</li>
+            <li>Local backups, restore guide and no vendor lock-in</li>
+          </ul>
+          <div class="price-actions">
+            <a class="button" href="https://github.com/candiedskies/roost#quick-start" rel="noopener">Self-host guide</a>
+            <a class="button button--quiet" href="https://github.com/candiedskies/roost" rel="noopener">View source</a>
+          </div>
+        </article>
+
+        <article class="price-card price-card--featured">
+          <p class="price-kicker">Managed hosting</p>
+          <h2>Roost Cloud</h2>
+          <p class="price-amount">Monthly or yearly</p>
+          <p>A private address for your household, with the operational work handled for you. New households can start with a trial when billing is enabled on this instance (14 days by default).</p>
+          <ul>
+            <li>Your own household subdomain and isolated database</li>
+            <li>Invite links and private signup controls</li>
+            <li>Scheduled checksummed snapshots and restore drills</li>
+            <li>Health-checked updates and operator recovery tools</li>
+            <li>Optional Stripe billing portal and read-only grace on failed payment</li>
+            <li>Data export whenever you need it</li>
+          </ul>
+          <div class="price-actions">
+            <a class="button" href="/#signup">Start a household</a>
+            <a class="button button--quiet" href="/status">View service status</a>
+          </div>
+        </article>
+      </div>
+
+      <p class="fine-print pricing-note">Cloud pricing and currency are confirmed in Stripe Checkout before you subscribe. If billing is not enabled on this instance, Cloud is available in beta without a charge. Self-hosting is free under the MIT license; you pay only your own hosting costs.</p>
+
+      <section aria-labelledby="included-title">
+        <h2 id="included-title">The same calm home in both</h2>
+        <div class="feature-grid">
+          <div class="feature-item"><strong>Money without the spreadsheet</strong><span>Recurring bills, monthly statements, suggested repayments and settlement history.</span></div>
+          <div class="feature-item"><strong>Chores that share the load</strong><span>Weights, automatic rotation, swap requests and 30/90-day fairness views.</span></div>
+          <div class="feature-item"><strong>A private space for two</strong><span>Journal entries, photo memories, dates, ideas, goals and weekly check-ins.</span></div>
+          <div class="feature-item"><strong>Household essentials</strong><span>Calendar, notes, groceries, supplies and the practical house information everyone needs.</span></div>
+        </div>
+      </section>
+
+      <section class="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">Questions before you start</h2>
+        <details>
+          <summary>Do I need a credit card to use Roost?</summary>
+          <p>No. Self-hosting is free, and a Cloud instance with billing disabled runs in beta without payment. When billing is enabled, the trial terms and price are shown in Stripe Checkout before you subscribe.</p>
+        </details>
+        <details>
+          <summary>What happens if a Cloud payment fails?</summary>
+          <p>The household becomes read-only so everyone can still sign in, read and export their data. The owner can reopen the billing portal to update the payment method, which restores write access.</p>
+        </details>
+        <details>
+          <summary>Can I move or export my data?</summary>
+          <p>Yes. Owners can export household records from Settings as JSON, and operators can restore consistent SQLite snapshots. Keeping regular encrypted copies of your data is always recommended.</p>
+        </details>
+        <details>
+          <summary>Is an “Only me” journal entry encrypted?</summary>
+          <p>No. It is hidden from other members in the app and in JSON exports, but anyone with direct database or backup access can read it. Use encrypted storage for the server and backups.</p>
+        </details>
+        <details>
+          <summary>Can I cancel a subscription?</summary>
+          <p>When Stripe billing is enabled, the household owner can open the billing portal from Settings to manage or cancel the subscription. Your data stays available for export; cancellation and refund terms are in the <a href="/terms">Terms of Service</a>.</p>
+        </details>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Roost</span>
+      <nav class="footer-links" aria-label="Policies and help">
+        <a href="/pricing">Pricing</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/status">Status</a>
+      </nav>
+    </footer>
+  </div>
+</body>
+</html>

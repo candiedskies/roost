@@ -87,6 +87,7 @@ Roost Cloud is an optional multi-household mode of the same image, intended for 
 
 - **Isolated households:** separate databases under `households/<slug>.db`, per-household setup links and per-household bootstrap secrets.
 - **Private signup:** pause signup with `ROOST_CLOUD_SIGNUP=0` or share a code with `ROOST_CLOUD_SIGNUP_CODE`.
+- **Public pages:** pricing, privacy, terms and a read-only service status page at the apex domain, with configurable operator details.
 - **Scheduled backups:** daily checksummed snapshots of the control database and every household, automatic pruning, isolated verification and disposable restore drills.
 - **Optional Stripe billing:** household-admin Checkout and billing portal, signed webhook processing, trial periods and automatic read-only suspension on failed payment. Billing stays off unless configured.
 - **Safe updates:** `node scripts/update-cloud.js --env-file .env.cloud` safely backs up, rebuilds, restarts with a health wait and verifies the apex and every household.

@@ -100,6 +100,9 @@ Set `ROOST_CLOUD_SIGNUP_CODE` to a shared invite code to gate the signup form wi
 | `STRIPE_PRICE_MONTHLY` | none | Stripe Price ID for the monthly subscription. |
 | `STRIPE_PRICE_YEARLY` | none | Stripe Price ID for the yearly subscription. |
 | `ROOST_CLOUD_TRIAL_DAYS` | `14` | Trial days added on first Stripe Checkout. Set `0` for no trial. |
+| `ROOST_CLOUD_OPERATOR` | fallback text | Legal name of the person or company operating this Cloud instance, shown on Privacy and Terms pages. |
+| `ROOST_CLOUD_CONTACT_EMAIL` | `hello@<domain>` | Privacy and support contact shown on policy pages. |
+| `ROOST_CLOUD_JURISDICTION` | fallback text | Governing-law jurisdiction shown in the Terms of Service. |
 | `ROOST_SECURE_COOKIES` | automatic | Set to `true` when everyone uses HTTPS. |
 | `ROOST_TRUST_PROXY` | `0` | Set only behind a proxy that replaces forwarded headers. |
 
@@ -216,6 +219,12 @@ Configure the Stripe webhook endpoint as `https://<apex>/api/v1/cloud/stripe/web
 Webhook signatures are checked with the raw request body and rejected when older than five minutes. Duplicate event IDs are acknowledged without repeating side effects. `invoice.payment_failed` makes the household read-only with a `Billing:` reason; a later active or trialing subscription restores access. Manual operator suspensions with other reasons are never overwritten by billing webhooks. A cancelled subscription also suspends the household. Billing suspension still allows sign-in, reads, JSON export and opening the billing portal, so an owner can fix a failed payment.
 
 If no Stripe settings are present, `/api/v1/cloud/config` reports `billing_enabled: false` and the Settings card is hidden. Existing beta households keep working exactly as before. The billing event log is in `cloud.db` (`billing_events`); no card data is stored there.
+
+## Public site and policies
+
+The apex domain serves a small public site alongside the signup page: `/pricing` compares self-hosting with Cloud, `/privacy` describes data handling, `/terms` covers hosted use and subscriptions, and `/status` gives a read-only live check of `/healthz` and `/readyz`. The status page never lists household names or records and is not a replacement for independent uptime monitoring.
+
+Set `ROOST_CLOUD_OPERATOR`, `ROOST_CLOUD_CONTACT_EMAIL`, and `ROOST_CLOUD_JURISDICTION` before opening a commercial service. The Privacy and Terms pages insert those values into their templates; operator values are HTML-escaped. The bundled policies are practical launch templates, not legal advice: review them against your business, hosting provider, Stripe setup and local law before charging households, and keep prices, refund terms and any required company/address disclosures accurate.
 
 ## Current limits
 

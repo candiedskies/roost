@@ -305,3 +305,38 @@ test('optional signup code gates new households without changing existing addres
   const claimClient = tenantClient(cloud.baseUrl, 'juniper-flat');
   assertStatus(await claimClient.get('/api/v1/auth/session'), 200, 'existing tenant session still works');
 });
+
+test('public pricing, policy and status pages render details safely', async (t) => {
+  const dir = tempDir(t);
+  const cloud = await startCloud(dir, {
+    operator: 'A & B <Homes>', contactEmail: 'privacy@alder.test', jurisdiction: 'England and Wales',
+  });
+  t.after(() => cloud.close());
+  const pricing = await fetch(`${cloud.baseUrl}/pricing`);
+  assert.equal(pricing.status, 200);
+  const pricingText = await pricing.text();
+  assert.match(pricingText, /Self-host/);
+  assert.match(pricingText, /Roost Cloud/);
+  assert.match(pricingText, /href="\/privacy"/);
+  const privacyResponse = await fetch(`${cloud.baseUrl}/privacy`);
+  assert.equal(privacyResponse.status, 200);
+  const privacyText = await privacyResponse.text();
+  assert.match(privacyText, /privacy@alder\.test/);
+  assert.match(privacyText, /A &amp; B &lt;Homes&gt;/);
+  assert.equal(privacyText.includes('<Homes>'), false);
+  assert.equal(privacyText.includes('{{'), false);
+  const termsText = await (await fetch(`${cloud.baseUrl}/terms`)).text();
+  assert.match(termsText, /England and Wales/);
+  assert.match(termsText, /privacy@alder\.test/);
+  assert.equal(termsText.includes('{{'), false);
+  const status = await fetch(`${cloud.baseUrl}/status`);
+  assert.equal(status.status, 200);
+  assert.match(await status.text(), /id="status-app"/);
+  assert.equal((await fetch(`${cloud.baseUrl}/status.js`)).status, 200);
+  assert.match(pricing.headers.get('content-security-policy') || '', /default-src 'self'/);
+  const fallback = await startCloud(tempDir(t));
+  t.after(() => fallback.close());
+  const fallbackPrivacy = await (await fetch(`${fallback.baseUrl}/privacy`)).text();
+  assert.match(fallbackPrivacy, /the operator of this Roost Cloud instance/);
+  assert.match(fallbackPrivacy, /hello@roost\.test/);
+});

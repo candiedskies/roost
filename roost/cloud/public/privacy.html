@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · Roost</title>
+  <meta name="description" content="How Roost Cloud handles household data, account details, cookies, backups and billing.">
+  <meta name="theme-color" content="#f2e8d5">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/cloud.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="page">
+    <header class="masthead">
+      <a class="brand" href="/" aria-label="Roost home">
+        <img src="/assets/icon.svg" width="40" height="40" alt="">
+        <span>Roost</span>
+      </a>
+      <nav class="public-nav" aria-label="Roost site">
+        <a href="/pricing">Pricing</a>
+        <a href="https://github.com/candiedskies/roost#quick-start" rel="noopener">Self-host</a>
+        <a href="/status">Status</a>
+      </nav>
+    </header>
+
+    <main id="main" class="public-page">
+      <article class="prose">
+        <p class="eyebrow">Privacy</p>
+        <h1>Your household is not our product.</h1>
+        <p class="lede">Roost is built to hold a small, private record of a shared home. There are no ads, no third-party analytics scripts and no selling of personal data.</p>
+        <p class="legal-meta">Last updated: December 2026</p>
+
+        <h2>Who is responsible for your data</h2>
+        <p>This hosted Roost Cloud instance is operated by <strong>{{operator}}</strong> (the “operator”), who is the data controller for the household data stored here unless local law says otherwise. You can contact the operator about privacy at <a href="mailto:{{contact_email}}">{{contact_email}}</a>. The service is available at <strong>{{domain}}</strong>.</p>
+        <p>If you run Roost yourself, the person or household operating that installation decides how its data is handled. The open-source software itself does not send household data to Roost or to any third party.</p>
+
+        <h2>What the service stores</h2>
+        <ul>
+          <li><strong>Account details:</strong> username, display name, password hash, optional email address, role, avatar colour, join and leave dates, and household membership.</li>
+          <li><strong>Household content:</strong> the records you and your household create, such as bills, shares, charges, settlements, chores, completions, swaps, calendar events, notes, shopping items, supplies, house information, important dates, journal entries, memories, goals, ideas, votes and weekly check-ins.</li>
+          <li><strong>Photos you upload:</strong> journal or memory images are stored inside your household database. Keep uploads appropriate for everyone who can access that database.</li>
+          <li><strong>Technical data:</strong> a session cookie, a CSRF cookie, the IP address used for rate limiting, timestamps and ordinary server logs needed to operate and secure the service.</li>
+          <li><strong>Billing records, if Stripe billing is enabled:</strong> Stripe customer and subscription identifiers, plan, subscription status, current period end and cancellation status. Card numbers and bank details go directly to Stripe; Roost does not receive or store full card details.</li>
+        </ul>
+
+        <h2>How it is used</h2>
+        <p>The operator uses this data to provide and secure the household app, sign people in, enforce household permissions, generate statements and lists, send invitations, maintain backups, recover from failures, process subscriptions if enabled, and answer support requests.</p>
+        <p>Roost does not run advertising or behavioural analytics. The interface fonts and scripts are served by this installation rather than a third-party CDN.</p>
+
+        <h2>Cookies and local browser storage</h2>
+        <p>Roost uses only essential first-party cookies: a session cookie to keep you signed in and a CSRF cookie to protect changes. They are not used for advertising or cross-site tracking. The installable web app may cache its interface shell in your browser so it can open without a connection; household API responses are still requested from this server. Your browser may keep your language preference locally.</p>
+
+        <h2>Who can see your household data</h2>
+        <p>People you invite to the household can see shared household content according to their role. The household owner or an administrator can export household records and manage membership. Journal entries marked <strong>Only me</strong> are hidden from other members in the interface and in their JSON exports, but they are not encrypted: the operator and anyone with direct database or backup access can read them. The owner of a roommates household may be able to remove residents; residents should understand that shared records remain with the household.</p>
+
+        <h2>Sharing with service providers</h2>
+        <p>The operator uses a hosting provider and persistent disk to run this instance. If billing is enabled, Stripe processes checkout, subscriptions, invoices and payment methods as an independent payment processor. The operator may disclose data if required by law or to protect the service from abuse. Household data is not sold or shared for advertising.</p>
+
+        <h2>Retention and deletion</h2>
+        <p>Household data is kept while the household is active. A member who leaves stays in historical bills, chores and completions so household records remain accurate. Deleting a household erases its records from the live database after password confirmation. Backups are kept on the operator’s retention schedule (the default maintenance setting keeps the newest 14 complete generations); deleted data may remain in backups until those generations expire. Copies you exported are under your control.</p>
+
+        <h2>Your choices and rights</h2>
+        <p>You can update your profile details inside the app, export household records from Settings, invite or remove members where your role allows, and ask the operator to correct or delete personal data. Depending on your location, you may have rights of access, rectification, erasure, restriction, portability or objection, and the right to complain to your data protection authority. Contact <a href="mailto:{{contact_email}}">{{contact_email}}</a>. Self-hosted users should contact the operator of that installation.</p>
+
+        <h2>Security</h2>
+        <p>Passwords are hashed with scrypt, sessions use HttpOnly cookies with CSRF protection, and the gateway uses strict browser security headers. Hosted data and backups should live on encrypted, access-controlled storage and be protected by HTTPS. No service is completely secure; report suspected issues promptly to the operator.</p>
+
+        <h2>Children</h2>
+        <p>Roost is intended for adults managing a household and is not directed at children under 16. A parent or guardian should contact the operator if a child’s information has been added to a household.</p>
+
+        <h2>Changes to this notice</h2>
+        <p>The operator may update this notice when the service changes. Material changes will be posted here with a new update date and, where appropriate, announced inside the app. The operator should fill in their legal name and contact details before opening a commercial service; see the cloud guide for the environment settings that supply them.</p>
+
+        <h2>Contact</h2>
+        <p><strong>{{operator}}</strong><br><a href="mailto:{{contact_email}}">{{contact_email}}</a><br>{{domain}}</p>
+      </article>
+    </main>
+
+    <footer class="footer">
+      <span>Roost</span>
+      <nav class="footer-links" aria-label="Policies and help">
+        <a href="/pricing">Pricing</a>
+        <a href="/privacy" aria-current="page">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/status">Status</a>
+      </nav>
+    </footer>
+  </div>
+</body>
+</html>

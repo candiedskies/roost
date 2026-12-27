@@ -62,6 +62,9 @@ export function gatewayConfig(env = process.env) {
     trustProxy: env.ROOST_TRUST_PROXY === '1',
     signupEnabled: env.ROOST_CLOUD_SIGNUP !== '0',
     signupCode: String(env.ROOST_CLOUD_SIGNUP_CODE || '').trim(),
+    operator: String(env.ROOST_CLOUD_OPERATOR || '').trim(),
+    contactEmail: String(env.ROOST_CLOUD_CONTACT_EMAIL || '').trim(),
+    jurisdiction: String(env.ROOST_CLOUD_JURISDICTION || '').trim(),
   };
 }
 
@@ -120,6 +123,26 @@ function sendFile(res, file, cache = 'no-cache') {
   res.end(data);
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character]);
+}
+
+function sendTemplate(res, file, values, cache = 'no-cache') {
+  const source = readFileSync(file, 'utf8');
+  const rendered = source.replace(/\{\{([a-z_]+)\}\}/g, (match, key) => (
+    Object.prototype.hasOwnProperty.call(values, key) ? escapeHtml(values[key]) : match
+  ));
+  const data = Buffer.from(rendered, 'utf8');
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': data.length,
+    'Cache-Control': cache,
+  });
+  res.end(data);
+}
+
 function readRawBody(req, maxBytes = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -158,6 +181,9 @@ export function createCloudGateway({
   appPublicDir = DEFAULT_PUBLIC_DIR,
   billing = undefined,
   signupCode = undefined,
+  operator = undefined,
+  contactEmail = undefined,
+  jurisdiction = undefined,
 } = {}) {
   const envConfig = gatewayConfig(process.env);
   const resolvedDomain = normalizeDomain(domain ?? envConfig.domain);
@@ -182,6 +208,9 @@ export function createCloudGateway({
     trustProxy: trustProxy === undefined ? envConfig.trustProxy : Boolean(trustProxy),
     signupEnabled: envConfig.signupEnabled,
     signupCode: signupCode === undefined ? envConfig.signupCode : String(signupCode || '').trim(),
+    operator: operator === undefined ? envConfig.operator : String(operator || '').trim(),
+    contactEmail: contactEmail === undefined ? envConfig.contactEmail : String(contactEmail || '').trim(),
+    jurisdiction: jurisdiction === undefined ? envConfig.jurisdiction : String(jurisdiction || '').trim(),
   };
   const controlDb = openControlDb(dataDir);
   const billingService = createBilling({
@@ -276,6 +305,25 @@ export function createCloudGateway({
     if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed.', code: 405 });
     if (pathname === '/' || pathname === '/index.html') {
       return sendFile(res, path.join(cloudPageRoot, 'index.html'));
+    }
+    if (pathname === '/pricing' || pathname === '/pricing.html') {
+      return sendFile(res, path.join(cloudPageRoot, 'pricing.html'));
+    }
+    if (pathname === '/status' || pathname === '/status.html') {
+      return sendFile(res, path.join(cloudPageRoot, 'status.html'));
+    }
+    if (pathname === '/status.js') return sendFile(res, path.join(cloudPageRoot, 'status.js'));
+    const templateValues = {
+      operator: config.operator || 'the operator of this Roost Cloud instance',
+      contact_email: config.contactEmail || `hello@${config.domain}`,
+      jurisdiction: config.jurisdiction || 'the jurisdiction where the operator is established',
+      domain: config.domain,
+    };
+    if (pathname === '/privacy' || pathname === '/privacy.html') {
+      return sendTemplate(res, path.join(cloudPageRoot, 'privacy.html'), templateValues);
+    }
+    if (pathname === '/terms' || pathname === '/terms.html') {
+      return sendTemplate(res, path.join(cloudPageRoot, 'terms.html'), templateValues);
     }
     if (pathname === '/cloud.css') return sendFile(res, path.join(cloudPageRoot, 'cloud.css'));
     if (pathname === '/cloud.js') return sendFile(res, path.join(cloudPageRoot, 'cloud.js'));
