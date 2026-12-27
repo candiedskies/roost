@@ -11,6 +11,7 @@ export function backupDatabase({ dbPath = defaultDbPath(), outPath } = {}) {
   // A typo in --db must not create a new household or trigger migrations.
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
+    db.exec('PRAGMA busy_timeout = 5000');
     if (!db.prepare('SELECT id FROM households WHERE id = 1').get()) {
       throw new Error('The source is not a Roost household.');
     }

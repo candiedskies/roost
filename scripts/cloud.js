@@ -5,6 +5,9 @@ import {
   backupControlDatabase, backupTenant, cloudDataDir, listEvents, listTenants, openControlDb,
   removeTenant, requireTenantRow, restoreTenant, setTenantStatus, validateSlug,
 } from '../roost/cloud/control.js';
+import {
+  backupCloud, backupRoot, runMaintenance, runRestoreDrill, verifyBackups,
+} from '../roost/cloud/maintenance.js';
 import { closeDb } from '../roost/db.js';
 
 function parseArgs(argv) {
@@ -33,18 +36,24 @@ Commands:
   resume <slug>                Restore write access
   backup <slug> [--out FILE]   Make a consistent SQLite snapshot
   backup-control [--out FILE]  Snapshot tenant metadata and setup secrets
+  backup-all [--keep N]        Snapshot control + every household, verify and prune
+  verify [--limit N]           Check checksums, integrity and migrations of recent backups
+  drill                        Restore the newest backup into a disposable directory
+  maintenance [--keep N]       One scheduled backup/verify/prune pass
   restore <slug> --from FILE   Replace a household database (stop gateway first)
   remove <slug> --confirm SLUG Permanently delete a household and its database
 
-Global option:
-  --data-dir DIR               Cloud data directory (or ROOST_CLOUD_DATA_DIR)`);
+Global options:
+  --data-dir DIR               Cloud data directory (or ROOST_CLOUD_DATA_DIR)
+  --backup-dir DIR             Backup directory (or ROOST_CLOUD_BACKUP_DIR)`);
 }
 
-function main() {
+async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   const command = positionals[0] || 'help';
   const slugArg = positionals[1];
   const dataDir = path.resolve(String(flags['data-dir'] || cloudDataDir()));
+  const backupDir = path.resolve(String(flags['backup-dir'] || backupRoot()));
 
   if (command === 'help' || flags.help) { usage(); return; }
   if (command === 'list') {
@@ -94,6 +103,30 @@ function main() {
     console.log(`Control backup written: ${written}`);
     return;
   }
+  if (command === 'backup-all' || command === 'maintenance') {
+    const keep = flags.keep === undefined ? 14 : Number(flags.keep);
+    if (!Number.isInteger(keep) || keep < 1) throw new Error('--keep must be a whole number of at least 1.');
+    const result = command === 'maintenance'
+      ? await runMaintenance({ dataDir, backupDir, keep })
+      : backupCloud({ dataDir, backupDir, keep });
+    if (command === 'maintenance') console.log(`Maintenance OK: ${result.backup} (${result.households} household(s), ${result.pruned} pruned).`);
+    else console.log(`Backup generation: ${result.generation} (${Object.keys(result.manifest.files).length} database(s), ${result.pruned.length} pruned)`);
+    return;
+  }
+  if (command === 'verify') {
+    const report = verifyBackups({ backupDir, limit: flags.limit === undefined ? 1 : Number(flags.limit) });
+    for (const generation of report.generations) {
+      console.log(`${generation.ok ? 'OK' : 'FAIL'}\t${generation.generation}\t${generation.created_at}`);
+      for (const error of generation.errors) console.error(`  ${error}`);
+    }
+    if (!report.ok) throw new Error(report.checked ? 'Backup verification failed.' : 'No complete backup generation found.');
+    return;
+  }
+  if (command === 'drill') {
+    const result = runRestoreDrill({ backupDir });
+    console.log(`Restore drill OK: ${result.generation} (${result.households} household(s) restored into a disposable directory).`);
+    return;
+  }
   if (command === 'restore') {
     if (!slugArg) throw new Error('restore needs a household slug.');
     if (!flags.from || flags.from === true) throw new Error('restore needs --from FILE.');
@@ -112,9 +145,7 @@ function main() {
   throw new Error(`Unknown command: ${command}. Run with --help for usage.`);
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error) => {
   console.error(`Error: ${error.message}`);
   process.exitCode = 1;
-}
+});

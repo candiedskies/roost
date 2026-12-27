@@ -76,6 +76,10 @@ Open `https://example.com`, create a household, and verify that its `https://<sl
 | `ROOST_CLOUD_HTTP_PORT` | `8081` | Host loopback port mapped to container port 8080. |
 | `ROOST_CLOUD_SIGNUP` | `1` | Set to `0` to pause new signup while existing households can still sign in. |
 | `ROOST_CLOUD_DATA_DIR` | `/data/cloud` in Compose | Control database and household database directory. |
+| `ROOST_CLOUD_BACKUP_DIR` | `/data/backups` in Compose | Snapshot generations and manifests. Keep it on persistent storage and copy it off the host separately. |
+| `ROOST_CLOUD_MAINTENANCE` | `1` in Compose | Run the scheduled snapshot, verification and pruning loop inside the gateway. Set `0` to disable it. |
+| `ROOST_CLOUD_MAINTENANCE_MINUTES` | `1440` | Minutes between maintenance passes. Minimum 5. The first pass runs shortly after startup. |
+| `ROOST_CLOUD_ALERT_WEBHOOK` | none | HTTPS endpoint receives `cloud.maintenance_failed` JSON when a scheduled pass fails. It never receives household contents. |
 | `ROOST_SECURE_COOKIES` | automatic | Set to `true` when everyone uses HTTPS. |
 | `ROOST_TRUST_PROXY` | `0` | Set only behind a proxy that replaces forwarded headers. |
 
@@ -83,7 +87,33 @@ Open `https://example.com`, create a household, and verify that its `https://<sl
 
 `/data/cloud/cloud.db` holds tenant metadata, routes, statuses, owner contact details and each household’s bootstrap secret. `/data/cloud/households/<slug>.db` is the household database, created from the same migrations as a self-hosted Roost. Both contain sensitive data: password hashes, sessions, journals and house details. Treat the whole volume as private and encrypt backups.
 
-Take a consistent snapshot of one household while the gateway is running:
+### Scheduled snapshots
+
+With `ROOST_CLOUD_MAINTENANCE=1`, the gateway runs a maintenance pass shortly after startup and then every 24 hours by default. Each pass creates one new generation directory under `/data/backups`, containing a consistent snapshot of the control database and every household, a SHA-256 manifest, and a record of the run. It verifies the new generation with isolated migration tests and removes generations older than the newest 14. A failed pass keeps the previous generations and posts a small JSON event to `ROOST_CLOUD_ALERT_WEBHOOK` if configured.
+
+The backup directory is inside the same persistent volume as the live databases. **Copy complete generations off the host and encrypt them there.** Losing the volume loses both the household databases and their local snapshots. A pass that exits before a complete manifest is written is never treated as a backup and is never pruned as one.
+
+Run a pass or inspect backups from the running container:
+
+```sh
+# One maintenance pass now: snapshot, verify and prune.
+docker compose -f docker-compose.cloud.yml exec -T roost-cloud \
+  node scripts/cloud.js maintenance
+
+# Verify the newest generation without changing it.
+docker compose -f docker-compose.cloud.yml exec -T roost-cloud \
+  node scripts/cloud.js verify --limit 1
+
+# Restore the newest generation into a disposable directory and check every household.
+docker compose -f docker-compose.cloud.yml exec -T roost-cloud \
+  node scripts/cloud.js drill
+```
+
+`verify` checks checksums, SQLite integrity and applies pending migrations to copies only. `drill` restores the latest generation through the same restore path into a temporary directory and removes it afterwards. Keep a copy of generations outside `/data/backups` and run a drill on the real host before relying on the schedule.
+
+### Single-household and control snapshots
+
+Take an ad-hoc consistent snapshot of one household while the gateway is running:
 
 ```sh
 (
@@ -99,7 +129,7 @@ Take a consistent snapshot of one household while the gateway is running:
 )
 ```
 
-Also snapshot the control database, especially before changing tenant metadata or restoring a volume:
+Also snapshot the control database before changing tenant metadata or restoring a volume:
 
 ```sh
 docker compose -f docker-compose.cloud.yml exec -T roost-cloud \
@@ -108,7 +138,11 @@ docker compose -f docker-compose.cloud.yml cp roost-cloud:/tmp/cloud-control.db 
 docker compose -f docker-compose.cloud.yml exec -T roost-cloud rm /tmp/cloud-control.db
 ```
 
-Copy backups off the host and schedule them. A full-volume backup is also valid when the gateway is stopped; include `cloud.db` and every file in `households/`.
+A full-volume copy of `/data` is also valid when the gateway is stopped; include `cloud.db`, every file in `households/`, and any `.env.cloud` secrets separately.
+
+### Monitoring and alerts
+
+Point an external uptime monitor at `https://example.com/readyz` (control database and household storage accessible) and `https://example.com/healthz` (process alive). A `503` on `/readyz` means the gateway cannot verify its storage. Per-household readiness is at `https://<slug>.example.com/readyz`. Set `ROOST_CLOUD_ALERT_WEBHOOK` to an HTTPS relay or chat webhook that accepts JSON; a failed scheduled maintenance pass sends `service`, `event`, `message` and `at`. It is a notification only, not an auto-heal. Keep the endpoint secret out of logs and rotate it if it leaks.
 
 ## Restore a household
 
@@ -135,6 +169,9 @@ node scripts/cloud.js suspend alder-house --reason "Pilot pause"
 node scripts/cloud.js resume alder-house
 node scripts/cloud.js backup alder-house --out /tmp/alder.db
 node scripts/cloud.js backup-control --out /tmp/cloud-control.db
+node scripts/cloud.js backup-all --keep 14
+node scripts/cloud.js verify
+node scripts/cloud.js drill
 node scripts/cloud.js restore alder-house --from /tmp/alder.db
 node scripts/cloud.js remove alder-house --confirm alder-house
 ```
@@ -146,5 +183,5 @@ node scripts/cloud.js remove alder-house --confirm alder-house
 - One Node process manages all households on local disk. There is no horizontal scaling, shared database or object storage. This is sized for a small pilot on one VPS.
 - Live billing is not connected. `plan` is `beta`; suspend and resume are manual operator actions. A future billing webhook should call the same status lifecycle.
 - Signup is public when enabled. There is rate limiting, but no email verification, CAPTCHA or invite gate yet. Set `ROOST_CLOUD_SIGNUP=0` for a private pilot.
-- Backups are operator-run. Scheduled off-site copies, alerting and a restore drill on the real host are still operational tasks.
+- Scheduled snapshots, verification and restore drills run in the gateway. Off-site copying, retention outside the host, alert delivery and monitoring are still operator responsibilities. A restore drill on the real host is still required before inviting households.
 - Each tenant database is snapshotted individually. Backups across households are not one global transaction.

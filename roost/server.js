@@ -4,16 +4,22 @@ import { createHttpServer } from './app.js';
 import { openDb, closeDb, defaultDbPath } from './db.js';
 import { createCloudHttpServer } from './cloud/gateway.js';
 import { cloudDataDir, cloudDomain } from './cloud/control.js';
+import { startMaintenance } from './cloud/maintenance.js';
 
 const port = Number(process.env.ROOST_PORT || process.env.PORT || 3000);
 const host = process.env.ROOST_HOST || process.env.HOST || '0.0.0.0';
 const cloudMode = process.env.ROOST_CLOUD === '1';
 let server;
 let closeRuntime;
+let maintenance = null;
 
 if (cloudMode) {
   server = createCloudHttpServer();
-  closeRuntime = () => server.cloud?.close?.();
+  if (process.env.ROOST_CLOUD_MAINTENANCE === '1') maintenance = startMaintenance();
+  closeRuntime = () => {
+    maintenance?.stop();
+    server.cloud?.close?.();
+  };
 } else {
   const dbPath = defaultDbPath();
   const db = openDb(dbPath);
@@ -26,6 +32,7 @@ server.listen(port, host, () => {
   if (cloudMode) {
     console.log(`[Roost Cloud] data: ${cloudDataDir()}`);
     console.log(`[Roost Cloud] household domain: ${cloudDomain()}`);
+    if (maintenance) console.log(`[Roost Cloud] scheduled maintenance enabled (every ${process.env.ROOST_CLOUD_MAINTENANCE_MINUTES || 1440} minutes)`);
   } else {
     console.log(`[Roost] database: ${defaultDbPath()}`);
   }
