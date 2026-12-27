@@ -1,6 +1,6 @@
 # Self-host Roost
 
-One running instance serves one household. The same image supports both modes. It needs local, persistent storage for SQLite, not a separate database service. Use the private preview only for disposable data.
+One running instance serves one household. The same image supports both modes. It needs local, persistent storage for SQLite, not a separate database service. Use the private preview only for disposable data. To serve several households from one host and domain, see the [Roost Cloud guide](CLOUD.md).
 
 ## Install with Docker Compose
 

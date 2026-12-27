@@ -1,0 +1,150 @@
+# Roost Cloud
+
+Roost Cloud is an optional multi-household gateway for running a small hosted Roost. One process serves the signup page at your apex domain and routes each household to its own subdomain. Every household gets a separate SQLite database, its own bootstrap secret and its own login sessions. Nothing from one household is mounted into another household’s app.
+
+This is the hosting foundation, not a complete billing system. New households start on the `beta` plan. Operators can make a household read-only with `suspend` and restore access with `resume`; there is no payment provider or automatic invoice collection yet.
+
+## What it includes
+
+- A signup page at the apex domain that validates the household address, hashes the owner’s password and creates an empty household database.
+- A short-lived, household-specific setup link. The owner claims the household once; the link contains the password hash and expires after 30 minutes.
+- Subdomain routing: `alder-house.example.com` is one household, `birch-house.example.com` is another, and `example.com` is the signup page.
+- Read-only suspension. Reads, exports, sign-in and sign-out still work; mutations return `402 subscription_suspended`.
+- Restart-safe tenant metadata in `cloud.db` and isolated household files in `households/<slug>.db`.
+- Operator commands for listing, suspending, resuming, snapshotting and restoring.
+
+## Try it locally
+
+Build the cloud image and start it on loopback port `8081`:
+
+```sh
+docker compose -f docker-compose.cloud.yml up -d --build --wait
+```
+
+Open <http://localhost:8081> and create a household. The page redirects to an address like `http://juniper-flat.localhost:8081`. Most desktop browsers resolve `*.localhost` to loopback. If yours does not, add the generated hostname to `/etc/hosts`, for example `127.0.0.1 juniper-flat.localhost`.
+
+The defaults bind to localhost and use `localhost` as the cloud domain. Keep this setup for local trials only. Stop it without deleting data:
+
+```sh
+docker compose -f docker-compose.cloud.yml down
+```
+
+The cloud volume is separate from the self-hosted `roost-data` volume. Do not use `down -v` on data you mean to keep.
+
+## Production with wildcard DNS and HTTPS
+
+Use a host with persistent local storage, Docker Engine + Compose v2, a wildcard DNS record for your domain, and a TLS certificate covering both the apex and `*.<domain>`. Point every address at the gateway and preserve the original `Host` header.
+
+Create `.env.cloud` from `.env.cloud.example` and set at least:
+
+```sh
+ROOST_CLOUD_DOMAIN=example.com
+ROOST_CLOUD_SCHEME=https
+ROOST_CLOUD_PUBLIC_PORT=
+ROOST_CLOUD_HTTP_PORT=8081
+ROOST_CLOUD_SIGNUP=1
+ROOST_SECURE_COOKIES=true
+ROOST_TRUST_PROXY=1
+```
+
+`ROOST_TRUST_PROXY=1` is safe only when every request reaches the gateway through your trusted proxy and the proxy replaces forwarded headers. The container binds to loopback, so keep that binding.
+
+A Caddy example that uses an existing wildcard certificate:
+
+```caddyfile
+example.com, *.example.com {
+    tls /etc/roost/tls/fullchain.pem /etc/roost/tls/privkey.pem
+    reverse_proxy 127.0.0.1:8081
+}
+```
+
+Start or update the stack:
+
+```sh
+docker compose -f docker-compose.cloud.yml --env-file .env.cloud up -d --build --wait
+```
+
+Open `https://example.com`, create a household, and verify that its `https://<slug>.example.com` address signs in and survives a restart with `docker compose -f docker-compose.cloud.yml restart roost-cloud`.
+
+### Environment settings
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `ROOST_CLOUD_DOMAIN` | `localhost` | Hostname used for generated household addresses. Do not include a scheme or path. |
+| `ROOST_CLOUD_SCHEME` | `https` for non-localhost domains, `http` for localhost | Scheme used in setup and household links. |
+| `ROOST_CLOUD_PUBLIC_PORT` | none | Optional public port included in generated links. Leave empty behind an HTTPS proxy on 443. |
+| `ROOST_CLOUD_HTTP_PORT` | `8081` | Host loopback port mapped to container port 8080. |
+| `ROOST_CLOUD_SIGNUP` | `1` | Set to `0` to pause new signup while existing households can still sign in. |
+| `ROOST_CLOUD_DATA_DIR` | `/data/cloud` in Compose | Control database and household database directory. |
+| `ROOST_SECURE_COOKIES` | automatic | Set to `true` when everyone uses HTTPS. |
+| `ROOST_TRUST_PROXY` | `0` | Set only behind a proxy that replaces forwarded headers. |
+
+## Data layout and backups
+
+`/data/cloud/cloud.db` holds tenant metadata, routes, statuses, owner contact details and each household’s bootstrap secret. `/data/cloud/households/<slug>.db` is the household database, created from the same migrations as a self-hosted Roost. Both contain sensitive data: password hashes, sessions, journals and house details. Treat the whole volume as private and encrypt backups.
+
+Take a consistent snapshot of one household while the gateway is running:
+
+```sh
+(
+  set -eu
+  umask 077
+  mkdir -p backups
+  snapshot="cloud-alder-house-$(date -u +%Y%m%dT%H%M%SZ).db"
+  docker compose -f docker-compose.cloud.yml exec -T roost-cloud \
+    node scripts/cloud.js backup alder-house --out "/tmp/$snapshot"
+  docker compose -f docker-compose.cloud.yml cp "roost-cloud:/tmp/$snapshot" "backups/$snapshot"
+  docker compose -f docker-compose.cloud.yml exec -T roost-cloud rm "/tmp/$snapshot"
+  echo "Saved backups/$snapshot"
+)
+```
+
+Also snapshot the control database, especially before changing tenant metadata or restoring a volume:
+
+```sh
+docker compose -f docker-compose.cloud.yml exec -T roost-cloud \
+  node scripts/cloud.js backup-control --out /tmp/cloud-control.db
+docker compose -f docker-compose.cloud.yml cp roost-cloud:/tmp/cloud-control.db ./backups/cloud-control.db
+docker compose -f docker-compose.cloud.yml exec -T roost-cloud rm /tmp/cloud-control.db
+```
+
+Copy backups off the host and schedule them. A full-volume backup is also valid when the gateway is stopped; include `cloud.db` and every file in `households/`.
+
+## Restore a household
+
+Stop the gateway before replacing a household database. Keep a fresh snapshot of both the household and the control database first. The restore validates SQLite integrity, swaps the database file and applies pending household migrations.
+
+```sh
+docker compose -f docker-compose.cloud.yml stop roost-cloud
+docker compose -f docker-compose.cloud.yml run --rm \
+  -v "$PWD/backups:/restore:ro" \
+  roost-cloud node scripts/cloud.js restore alder-house --from /restore/cloud-alder-house-YYYYMMDDTHHMMSSZ.db
+docker compose -f docker-compose.cloud.yml up -d --wait
+```
+
+Check `https://<slug>.example.com/readyz`, then sign in and verify the expected household name, members and recent records before reopening access. Restoring in place overwrites the current household file, so keep the pre-restore snapshot. To recover an entire host, restore the volume from a full backup, start the gateway, and check each household listed by `node scripts/cloud.js list`.
+
+## Operator commands
+
+Run these inside the running container or with `docker compose -f docker-compose.cloud.yml run --rm roost-cloud …`:
+
+```sh
+node scripts/cloud.js list
+node scripts/cloud.js events alder-house
+node scripts/cloud.js suspend alder-house --reason "Pilot pause"
+node scripts/cloud.js resume alder-house
+node scripts/cloud.js backup alder-house --out /tmp/alder.db
+node scripts/cloud.js backup-control --out /tmp/cloud-control.db
+node scripts/cloud.js restore alder-house --from /tmp/alder.db
+node scripts/cloud.js remove alder-house --confirm alder-house
+```
+
+`remove` deletes the household database and its route. Stop the gateway before removing a household so no cached connection writes to the old file. `restore` and `remove` should not run while the gateway is serving.
+
+## Current limits
+
+- One Node process manages all households on local disk. There is no horizontal scaling, shared database or object storage. This is sized for a small pilot on one VPS.
+- Live billing is not connected. `plan` is `beta`; suspend and resume are manual operator actions. A future billing webhook should call the same status lifecycle.
+- Signup is public when enabled. There is rate limiting, but no email verification, CAPTCHA or invite gate yet. Set `ROOST_CLOUD_SIGNUP=0` for a private pilot.
+- Backups are operator-run. Scheduled off-site copies, alerting and a restore drill on the real host are still operational tasks.
+- Each tenant database is snapshotted individually. Backups across households are not one global transaction.

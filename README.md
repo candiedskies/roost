@@ -72,6 +72,14 @@ docker run --rm -it -p 127.0.0.1:3001:8080 roost:local \
 
 Open [127.0.0.1:3001](http://127.0.0.1:3001) in a separate browser profile and sign in as `alex` / `roostdemo`. Stop with Ctrl+C. Substitute `--mode couple` to explore the relationship features. Demo credentials are public; never publish this container or seed a real household.
 
+## Run a multi-household cloud gateway
+
+Roost Cloud is an optional mode of the same image. One gateway serves a signup page at your apex domain, gives each household its own subdomain and isolated SQLite database, and supports read-only suspension plus operator backup and restore commands. It needs wildcard DNS, a wildcard TLS certificate and persistent disk. See the [cloud guide](docs/CLOUD.md) for setup, recovery and current limits. Live payment billing is not connected yet; new households start on the `beta` plan and operators manage status from the CLI.
+
+```sh
+docker compose -f docker-compose.cloud.yml up -d --build --wait
+```
+
 ## Privacy and backups
 
 > [!IMPORTANT]
