@@ -41,6 +41,13 @@
       billingNote.textContent = 'Subscriptions are available after setup. The owner can start the trial and manage billing inside Settings.';
       billingNote.hidden = false;
     }
+    const codeField = document.getElementById('signup-code-field');
+    const codeInput = document.getElementById('signup-code');
+    if (codeField && codeInput) {
+      const required = config.signup_code_required === true;
+      codeField.hidden = !required;
+      codeInput.required = required;
+    }
   }
 
   function slugify(value) {
@@ -114,6 +121,7 @@
       owner_username: String(form.get('owner_username') || '').trim(),
       password: String(form.get('password') || ''),
       owner_email: String(form.get('owner_email') || '').trim() || undefined,
+      signup_code: String(form.get('signup_code') || '').trim() || undefined,
     };
     try {
       const response = await fetch('/api/v1/cloud/signup', {

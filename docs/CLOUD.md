@@ -66,6 +66,20 @@ docker compose -f docker-compose.cloud.yml --env-file .env.cloud up -d --build -
 
 Open `https://example.com`, create a household, and verify that its `https://<slug>.example.com` address signs in and survives a restart with `docker compose -f docker-compose.cloud.yml restart roost-cloud`.
 
+### Controlled updates
+
+For a running deployment, use the bundled updater from the project directory instead of a bare rebuild. It snapshots and verifies the current cloud first, then builds, restarts with `--wait` and checks `/readyz` on the apex and every household before reporting success. The existing container keeps serving while the new image builds.
+
+```sh
+node scripts/update-cloud.js --env-file .env.cloud
+```
+
+If a backup fails, the update stops before rebuilding. If a new container does not become ready, the script names the health failure; the previous generations remain in `/data/backups`. Copy a fresh generation off the host before updating in production.
+
+### Private pilot signup
+
+Set `ROOST_CLOUD_SIGNUP_CODE` to a shared invite code to gate the signup form without turning signup off. The page asks for the code when configured, the API returns `403 signup_code_invalid` for a missing or wrong code, and existing households continue signing in normally. The code is checked with a constant-time comparison and is never exposed by `/api/v1/cloud/config`. Rotate it by changing the variable and restarting the stack.
+
 ### Environment settings
 
 | Setting | Default | Purpose |
@@ -75,6 +89,7 @@ Open `https://example.com`, create a household, and verify that its `https://<sl
 | `ROOST_CLOUD_PUBLIC_PORT` | none | Optional public port included in generated links. Leave empty behind an HTTPS proxy on 443. |
 | `ROOST_CLOUD_HTTP_PORT` | `8081` | Host loopback port mapped to container port 8080. |
 | `ROOST_CLOUD_SIGNUP` | `1` | Set to `0` to pause new signup while existing households can still sign in. |
+| `ROOST_CLOUD_SIGNUP_CODE` | none | Optional shared invite code required by the signup form. Leave empty for open signup. |
 | `ROOST_CLOUD_DATA_DIR` | `/data/cloud` in Compose | Control database and household database directory. |
 | `ROOST_CLOUD_BACKUP_DIR` | `/data/backups` in Compose | Snapshot generations and manifests. Keep it on persistent storage and copy it off the host separately. |
 | `ROOST_CLOUD_MAINTENANCE` | `1` in Compose | Run the scheduled snapshot, verification and pruning loop inside the gateway. Set `0` to disable it. |
@@ -206,6 +221,6 @@ If no Stripe settings are present, `/api/v1/cloud/config` reports `billing_enabl
 
 - One Node process manages all households on local disk. There is no horizontal scaling, shared database or object storage. This is sized for a small pilot on one VPS.
 - Live billing requires a Stripe account, products/prices and webhook delivery configured outside Roost. `plan` is `beta` until Checkout completes; suspend and resume remain available to operators. A future billing webhook should call the same status lifecycle.
-- Signup is public when enabled. There is rate limiting, but no email verification, CAPTCHA or invite gate yet. Set `ROOST_CLOUD_SIGNUP=0` for a private pilot.
+- Signup is public when enabled unless the optional shared invite code is set. There is rate limiting, but no per-email verification or CAPTCHA yet. Set `ROOST_CLOUD_SIGNUP=0` for a private pilot or use `ROOST_CLOUD_SIGNUP_CODE` to share a gate code.
 - Scheduled snapshots, verification and restore drills run in the gateway. Off-site copying, retention outside the host, alert delivery and monitoring are still operator responsibilities. A restore drill on the real host is still required before inviting households.
 - Each tenant database is snapshotted individually. Backups across households are not one global transaction.

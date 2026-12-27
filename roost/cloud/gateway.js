@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, closeDb } from '../db.js';
 import { createApp, DEFAULT_PUBLIC_DIR } from '../app.js';
-import { HttpError, readBody, sendEmpty, sendError, sendJson } from '../lib/http.js';
+import { HttpError, readBody, safeEqualText, sendEmpty, sendError, sendJson } from '../lib/http.js';
 import { billingConfig, createBilling } from './billing.js';
 import {
   cloudDataDir, getTenantById, getTenantRow,
@@ -61,6 +61,7 @@ export function gatewayConfig(env = process.env) {
     domain, scheme: configuredScheme, publicPort,
     trustProxy: env.ROOST_TRUST_PROXY === '1',
     signupEnabled: env.ROOST_CLOUD_SIGNUP !== '0',
+    signupCode: String(env.ROOST_CLOUD_SIGNUP_CODE || '').trim(),
   };
 }
 
@@ -156,6 +157,7 @@ export function createCloudGateway({
   publicDir = CLOUD_PUBLIC_DIR,
   appPublicDir = DEFAULT_PUBLIC_DIR,
   billing = undefined,
+  signupCode = undefined,
 } = {}) {
   const envConfig = gatewayConfig(process.env);
   const resolvedDomain = normalizeDomain(domain ?? envConfig.domain);
@@ -179,6 +181,7 @@ export function createCloudGateway({
     publicPort: resolvedPort,
     trustProxy: trustProxy === undefined ? envConfig.trustProxy : Boolean(trustProxy),
     signupEnabled: envConfig.signupEnabled,
+    signupCode: signupCode === undefined ? envConfig.signupCode : String(signupCode || '').trim(),
   };
   const controlDb = openControlDb(dataDir);
   const billingService = createBilling({
@@ -244,7 +247,7 @@ export function createCloudGateway({
     if (pathname === '/api/v1/cloud/config' && method === 'GET') {
       return sendJson(res, 200, { data: {
         domain: config.domain, scheme: config.scheme, public_port: config.publicPort, signup_enabled: config.signupEnabled,
-        billing_enabled: billingService.enabled,
+        billing_enabled: billingService.enabled, signup_code_required: Boolean(config.signupCode),
       } });
     }
     if (pathname === '/api/v1/cloud/stripe/webhook') {
@@ -262,6 +265,9 @@ export function createCloudGateway({
         throw new HttpError(429, 'Too many household signups from this address. Try again later.', 'rate_limited');
       }
       const body = await readBody(req, MAX_CONTROL_BODY);
+      if (config.signupCode && !safeEqualText(String(body.signup_code || '').trim(), config.signupCode)) {
+        throw new HttpError(403, 'Enter the household invite code to create a household.', 'signup_code_invalid', { field: 'signup_code' });
+      }
       const created = await signupTenant({
         dataDir, input: body, domain: config.domain, scheme: config.scheme, publicPort: config.publicPort,
       });

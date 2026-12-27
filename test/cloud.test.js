@@ -283,3 +283,25 @@ test('cloud backup restores into a separate data directory and refuses bad snaps
   assert.equal(notes[0].title, 'Before snapshot');
   assert.equal(controlRow(restoreDir, 'restored-home').status, 'active');
 });
+
+test('optional signup code gates new households without changing existing addresses', async (t) => {
+  const dir = tempDir(t);
+  const cloud = await startCloud(dir, { signupCode: 'open-sesame' });
+  t.after(() => cloud.close());
+  const client = new Client(cloud.baseUrl);
+  const config = assertStatus(await client.get('/api/v1/cloud/config'), 200).data;
+  assert.equal(config.signup_enabled, true);
+  assert.equal(config.signup_code_required, true);
+  assert.equal(config.signup_code, undefined);
+  const missing = await client.post('/api/v1/cloud/signup', { body: baseSignup, csrf: false });
+  assertStatus(missing, 403, 'missing signup code');
+  assert.equal(missing.data.code, 'signup_code_invalid');
+  const wrong = await client.post('/api/v1/cloud/signup', { body: { ...baseSignup, signup_code: 'wrong' }, csrf: false });
+  assertStatus(wrong, 403, 'wrong signup code');
+  const created = assertStatus(await client.post('/api/v1/cloud/signup', {
+    body: { ...baseSignup, signup_code: 'open-sesame' }, csrf: false,
+  }), 201, 'signup with code').data;
+  assert.equal(created.tenant.slug, 'juniper-flat');
+  const claimClient = tenantClient(cloud.baseUrl, 'juniper-flat');
+  assertStatus(await claimClient.get('/api/v1/auth/session'), 200, 'existing tenant session still works');
+});

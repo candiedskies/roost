@@ -126,6 +126,12 @@
             <input id="owner-email" name="owner_email" type="email" maxlength="254" autocomplete="email" placeholder="alex@example.com">
           </div>
 
+          <div class="field" id="signup-code-field" hidden>
+            <label for="signup-code">Invite code</label>
+            <input id="signup-code" name="signup_code" type="text" maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Enter your invite code">
+            <p class="hint">This Roost Cloud is opening gradually. Use the code you were sent.</p>
+          </div>
+
           <button class="button" id="signup-submit" type="submit">Make my household</button>
           <p class="fine-print">Your household gets its own private space. Only people you invite can see it. You can set up additional members once you’re inside.</p>
           <p class="fine-print" id="billing-note" hidden></p>
