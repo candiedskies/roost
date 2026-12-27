@@ -13,7 +13,8 @@
     "test": "node --test test/*.test.js",
     "test:migrations": "node scripts/check-migrations.js",
     "seed:demo": "node scripts/seed-demo.js",
-    "backup": "node scripts/backup.js"
+    "backup": "node scripts/backup.js",
+    "cloud:ops": "node scripts/cloud.js"
   },
   "license": "MIT"
 }

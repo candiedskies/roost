@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roost · A calmer home, together</title>
+  <meta name="description" content="Roost brings shared bills, chores, groceries and the life in between into one calm place for roommates and couples.">
+  <meta name="theme-color" content="#f2e8d5">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/fraunces-600.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/assets/fonts/dm-sans-400.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/cloud.css">
+  <script src="/cloud.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#signup">Skip to household signup</a>
+  <div class="page">
+    <header class="masthead">
+      <a class="brand" href="/" aria-label="Roost home">
+        <img src="/assets/icon.svg" width="40" height="40" alt="">
+        <span>Roost</span>
+      </a>
+      <p class="masthead__note">A home base for the people you live with.</p>
+    </header>
+
+    <main class="layout">
+      <section class="intro" aria-labelledby="intro-title">
+        <p class="eyebrow">Roommates, couples, and the practical bits in between</p>
+        <h1 id="intro-title">Less group-chat archaeology.<br><span>More home.</span></h1>
+        <p class="lede">Bills everyone can read. Chores that take turns. A private space for the two of you, or a house that simply runs without the awkward follow-up message.</p>
+
+        <ul class="proof-list" aria-label="What Roost helps with">
+          <li>
+            <span class="proof-list__mark" aria-hidden="true">€</span>
+            <div><strong>Settle the month, not the argument.</strong><span>One net number per person, with every bill and repayment underneath.</span></div>
+          </li>
+          <li>
+            <span class="proof-list__mark" aria-hidden="true">↻</span>
+            <div><strong>Chores move without a group project.</strong><span>Weights, swaps and automatic turns keep the house fair without a scoreboard.</span></div>
+          </li>
+          <li>
+            <span class="proof-list__mark" aria-hidden="true">♡</span>
+            <div><strong>A place for the two of you.</strong><span>Photos, memories, plans and quiet weekly check-ins — away from feeds and ads.</span></div>
+          </li>
+        </ul>
+
+        <figure class="sample-statement" aria-label="Illustrative monthly household summary">
+          <figcaption>
+            <span>Sample · Alder Street</span>
+            <span class="chip">March statement</span>
+          </figcaption>
+          <div class="sample-statement__row">
+            <span>Alex <small>paid rent</small></span>
+            <strong>€1,140.00</strong>
+          </div>
+          <div class="sample-statement__row">
+            <span>Sam <small>owes from the house</small></span>
+            <strong class="is-negative">−€380.00</strong>
+          </div>
+          <div class="sample-statement__row">
+            <span>Priya <small>is owed</small></span>
+            <strong class="is-positive">€95.00</strong>
+          </div>
+          <p class="sample-statement__note">Suggested payback: Sam pays Alex €380. Priya’s day-trip tickets come back from the house fund.</p>
+        </figure>
+      </section>
+
+      <section class="signup-panel" id="signup" aria-labelledby="signup-title">
+        <div class="signup-panel__head">
+          <p class="eyebrow">Start a household</p>
+          <h2 id="signup-title">Make room for yours.</h2>
+          <p>Choose how you live together, then you’re a few fields away from your own address.</p>
+        </div>
+
+        <form id="signup-form" class="form" novalidate>
+          <div class="banner" id="signup-error" role="alert" hidden></div>
+
+          <fieldset class="mode-picker">
+            <legend>How does your household run?</legend>
+            <div class="mode-picker__options">
+              <label class="mode-card">
+                <input type="radio" name="mode" value="roommates" checked>
+                <span class="mode-card__title">Roommates</span>
+                <span class="mode-card__copy">An owner and housemates. Bills, rotating chores, groceries and house info.</span>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="mode" value="couple">
+                <span class="mode-card__title">Couples</span>
+                <span class="mode-card__copy">Two equal partners, plus memories, journal, goals and date ideas.</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="household-name">Household name</label>
+            <input id="household-name" name="household_name" type="text" maxlength="80" autocomplete="organization" placeholder="Juniper Flat" required>
+          </div>
+
+          <div class="field">
+            <label for="slug">Your Roost address</label>
+            <div class="address-input">
+              <input id="slug" name="slug" type="text" maxlength="30" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="juniper-flat" pattern="[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])" required aria-describedby="slug-hint">
+              <span class="address-input__suffix" id="slug-suffix">.roost.example</span>
+            </div>
+            <p class="hint" id="slug-hint">3–30 lowercase letters, numbers or hyphens. This becomes your household’s private address.</p>
+          </div>
+
+          <div class="form__row">
+            <div class="field">
+              <label for="owner-name">Your name</label>
+              <input id="owner-name" name="owner_display_name" type="text" maxlength="80" autocomplete="name" placeholder="Alex" required>
+            </div>
+            <div class="field">
+              <label for="owner-username">Username</label>
+              <input id="owner-username" name="owner_username" type="text" maxlength="64" minlength="3" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9._-]{3,64}" placeholder="alex" required>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="owner-password">Password</label>
+            <input id="owner-password" name="password" type="password" minlength="8" maxlength="200" autocomplete="new-password" placeholder="At least 8 characters" required>
+          </div>
+
+          <div class="field">
+            <label for="owner-email">Email <span class="optional">optional</span></label>
+            <input id="owner-email" name="owner_email" type="email" maxlength="254" autocomplete="email" placeholder="alex@example.com">
+          </div>
+
+          <button class="button" id="signup-submit" type="submit">Make my household</button>
+          <p class="fine-print">Your household gets its own private space. Only people you invite can see it. You can set up additional members once you’re inside.</p>
+        </form>
+
+        <div class="return-panel">
+          <h3>Already have a household?</h3>
+          <form id="open-form" class="open-form" novalidate>
+            <label class="sr-only" for="open-slug">Household address</label>
+            <div class="address-input address-input--compact">
+              <input id="open-slug" name="open_slug" type="text" maxlength="30" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="juniper-flat" required>
+              <span class="address-input__suffix" id="open-slug-suffix">.roost.example</span>
+            </div>
+            <button class="button button--quiet" type="submit">Open</button>
+          </form>
+          <p class="open-error" id="open-error" role="alert" hidden></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Roost</span>
+      <span>Private by design. No ads, no feeds, no sharing links.</span>
+    </footer>
+  </div>
+</body>
+</html>

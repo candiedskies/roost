@@ -1,17 +1,34 @@
 #!/usr/bin/env node
-/** Roost server entry point. One container, one SQLite file, one household. */
+/** Roost server entry point. One process serves either one self-hosted household or the cloud gateway. */
 import { createHttpServer } from './app.js';
 import { openDb, closeDb, defaultDbPath } from './db.js';
+import { createCloudHttpServer } from './cloud/gateway.js';
+import { cloudDataDir, cloudDomain } from './cloud/control.js';
 
 const port = Number(process.env.ROOST_PORT || process.env.PORT || 3000);
 const host = process.env.ROOST_HOST || process.env.HOST || '0.0.0.0';
-const dbPath = defaultDbPath();
-const db = openDb(dbPath);
-const server = createHttpServer({ db });
+const cloudMode = process.env.ROOST_CLOUD === '1';
+let server;
+let closeRuntime;
+
+if (cloudMode) {
+  server = createCloudHttpServer();
+  closeRuntime = () => server.cloud?.close?.();
+} else {
+  const dbPath = defaultDbPath();
+  const db = openDb(dbPath);
+  server = createHttpServer({ db });
+  closeRuntime = () => closeDb(db);
+}
 
 server.listen(port, host, () => {
   console.log(`[Roost] listening on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
-  console.log(`[Roost] database: ${dbPath}`);
+  if (cloudMode) {
+    console.log(`[Roost Cloud] data: ${cloudDataDir()}`);
+    console.log(`[Roost Cloud] household domain: ${cloudDomain()}`);
+  } else {
+    console.log(`[Roost] database: ${defaultDbPath()}`);
+  }
 });
 
 let shuttingDown = false;
@@ -20,11 +37,11 @@ function shutdown(signal) {
   shuttingDown = true;
   console.log(`[Roost] ${signal} received, finishing requests...`);
   server.close(() => {
-    closeDb(db);
+    closeRuntime();
     process.exit(0);
   });
   setTimeout(() => {
-    closeDb(db);
+    closeRuntime();
     process.exit(0);
   }, 8000).unref();
 }

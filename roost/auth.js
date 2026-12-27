@@ -158,11 +158,12 @@ export function isSuspended() {
  * Verify a signed bootstrap token from the control plane.
  * Token shape: base64url(JSON payload).base64url(HMAC-SHA256).
  */
-export function verifyBootstrapToken(token) {
-  if (process.env.ROOST_BOOTSTRAP_ENABLED !== 'true') {
+export function verifyBootstrapToken(token, config = {}) {
+  const enabled = config.enabled ?? process.env.ROOST_BOOTSTRAP_ENABLED === 'true';
+  const secret = config.secret ?? process.env.ROOST_BOOTSTRAP_SECRET ?? '';
+  if (!enabled) {
     throw new HttpError(404, 'Bootstrap is not enabled on this server.', 'bootstrap_disabled');
   }
-  const secret = process.env.ROOST_BOOTSTRAP_SECRET || '';
   if (secret.length < 32) throw new HttpError(503, 'Bootstrap is not configured.', 'bootstrap_unconfigured');
   if (typeof token !== 'string' || token.length > 8192) throw new HttpError(400, 'A bootstrap token is required.', 'bootstrap_invalid');
   const [payloadPart, sigPart] = token.split('.');

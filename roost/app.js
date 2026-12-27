@@ -116,10 +116,10 @@ function rateLimiter() {
   };
 }
 
-function createContext({ req, res, url, params, body, db, user, rules, schemaVersion, limit, ip, now, today }) {
+function createContext({ req, res, url, params, body, db, user, rules, schemaVersion, limit, ip, now, today, suspended, bootstrap, setupAllowed }) {
   return {
     req, res, url, params, query: queryObject(url), body, db, user, rules, schemaVersion, ip, now, today,
-    rateLimit: limit,
+    rateLimit: limit, suspended, bootstrap, setupAllowed,
     withTx: (fn) => withTx(db, fn),
   };
 }
@@ -150,7 +150,13 @@ function serveStatic(req, res, publicDir, pathname) {
   return true;
 }
 
-export function createApp({ db, publicDir = DEFAULT_PUBLIC_DIR } = {}) {
+export function createApp({
+  db,
+  publicDir = DEFAULT_PUBLIC_DIR,
+  suspended = undefined,
+  bootstrap = undefined,
+  setupAllowed = true,
+} = {}) {
   if (!db) throw new Error('createApp needs a database');
   const router = createRouter();
   const limit = rateLimiter();
@@ -198,9 +204,16 @@ export function createApp({ db, publicDir = DEFAULT_PUBLIC_DIR } = {}) {
     if (!match) return sendJson(res, 404, { error: 'API route not found.', code: 404 }, headers);
 
     try {
+      const bootstrapConfig = {
+        enabled: bootstrap?.enabled ?? process.env.ROOST_BOOTSTRAP_ENABLED === 'true',
+        secret: bootstrap?.secret ?? process.env.ROOST_BOOTSTRAP_SECRET ?? '',
+      };
+      const suspendedNow = typeof suspended === 'function'
+        ? Boolean(suspended())
+        : suspended !== undefined ? Boolean(suspended) : isSuspended();
       const isBootstrap = pathname === '/api/v1/auth/bootstrap' && method === 'POST';
       if (method !== 'GET' && method !== 'HEAD' && !isBootstrap) requireCsrf(req);
-      if (isSuspended() && method !== 'GET' && method !== 'HEAD' && !isBootstrap && !['/api/v1/auth/login', '/api/v1/auth/logout'].includes(pathname)) {
+      if (suspendedNow && method !== 'GET' && method !== 'HEAD' && !isBootstrap && !['/api/v1/auth/login', '/api/v1/auth/logout'].includes(pathname)) {
         throw new HttpError(402, 'Your household is read-only until the subscription is active again. Export still works.', 'subscription_suspended');
       }
       const body = method === 'GET' || method === 'HEAD' ? {} : await readBody(req);
@@ -212,6 +225,7 @@ export function createApp({ db, publicDir = DEFAULT_PUBLIC_DIR } = {}) {
         req, res, url, params: match.params, body, db, user, rules,
         schemaVersion: Number(schemaVersion), limit, ip: clientIp(req),
         now: nowIso(), today: todayUtc(),
+        suspended: suspendedNow, bootstrap: bootstrapConfig, setupAllowed,
       });
       const result = await match.route.handler(ctx);
       if (!res.writableEnded) {

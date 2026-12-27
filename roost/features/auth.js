@@ -4,34 +4,37 @@ import { hashPassword, verifyPassword } from '../lib/password.js';
 import { modeRules, defaultsForMode, isHouseholdMode, publicMode } from '../mode.js';
 import {
   CSRF_COOKIE, SESSION_COOKIE, capsuleUser, clearSessionCookie, createSession, destroyCurrentSession,
-  ensureCsrf, hashToken, isSuspended, setSessionCookie, verifyBootstrapToken,
+  ensureCsrf, hashToken, setSessionCookie, verifyBootstrapToken,
 } from '../auth.js';
 import { householdModules, householdPayload } from './helpers.js';
 
 const AVATAR_COLORS = ['#8B7355', '#A65D57', '#5D7A8A', '#6B7A5D', '#7D6A8B', '#A3844E'];
 
-function sessionPayload(db, req, res, user) {
-  const csrf = ensureCsrf(req, res);
-  const rules = modeRules(db.prepare('SELECT mode FROM households WHERE id = 1').get().mode);
-  const setupRequired = Number(db.prepare('SELECT COUNT(*) AS n FROM users').get().n) === 0;
+function sessionPayload(ctx, user) {
+  const csrf = ensureCsrf(ctx.req, ctx.res);
+  const rules = modeRules(ctx.db.prepare('SELECT mode FROM households WHERE id = 1').get().mode);
+  const setupRequired = Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM users').get().n) === 0;
   return {
     data: {
       setupRequired,
       user: user ? capsuleUser(user) : null,
-      household: user ? householdPayload(db, user, rules) : null,
+      household: user ? householdPayload(ctx.db, user, rules) : null,
       csrfToken: csrf,
-      bootstrapEnabled: process.env.ROOST_BOOTSTRAP_ENABLED === 'true',
-      suspended: isSuspended(),
+      bootstrapEnabled: ctx.bootstrap.enabled,
+      suspended: ctx.suspended,
     },
   };
 }
 
 export function registerAuthRoutes(router) {
   router.get('/api/v1/auth/session', (ctx) => {
-    return sessionPayload(ctx.db, ctx.req, ctx.res, ctx.user);
+    return sessionPayload(ctx, ctx.user);
   });
 
   router.post('/api/v1/auth/setup', async (ctx) => {
+    if (!ctx.setupAllowed) {
+      throw new HttpError(403, 'This household uses a private setup link from Roost Cloud.', 'setup_disabled');
+    }
     const limit = ctx.rateLimit(`setup:${ctx.ip}`, 20, 15 * 60 * 1000);
     if (!limit.ok) throw new HttpError(429, 'Too many attempts. Please wait a few minutes.', 'rate_limited');
     const username = requireString(ctx.body.username, 'username', { min: 3, max: 64 });
@@ -65,7 +68,7 @@ export function registerAuthRoutes(router) {
 
     const token = createSession(ctx.db, created.id);
     setSessionCookie(ctx.req, ctx.res, token);
-    return sessionPayload(ctx.db, ctx.req, ctx.res, created);
+    return sessionPayload(ctx, created);
   });
 
   router.post('/api/v1/auth/login', async (ctx) => {
@@ -83,7 +86,7 @@ export function registerAuthRoutes(router) {
 
     const token = createSession(ctx.db, found.id);
     setSessionCookie(ctx.req, ctx.res, token);
-    return sessionPayload(ctx.db, ctx.req, ctx.res, found);
+    return sessionPayload(ctx, found);
   });
 
   router.post('/api/v1/auth/logout', (ctx) => {
@@ -95,7 +98,7 @@ export function registerAuthRoutes(router) {
   router.post('/api/v1/auth/bootstrap', async (ctx) => {
     if (ctx.body?.token && typeof ctx.body.token !== 'string') throw new HttpError(400, 'A bootstrap token is required.', 'bootstrap_invalid');
     const token = String(ctx.body?.token || '');
-    const payload = verifyBootstrapToken(token);
+    const payload = verifyBootstrapToken(token, ctx.bootstrap);
     const rules = modeRules(payload.household.mode);
     if (!isHouseholdMode(payload.household.mode)) throw new HttpError(400, 'The bootstrap token has an unknown mode.', 'bootstrap_invalid');
     const name = requireString(payload.household.name, 'household.name', { min: 1, max: 80 });
@@ -127,7 +130,7 @@ export function registerAuthRoutes(router) {
 
     const session = createSession(ctx.db, created.id);
     setSessionCookie(ctx.req, ctx.res, session);
-    return sessionPayload(ctx.db, ctx.req, ctx.res, created);
+    return sessionPayload(ctx, created);
   });
 }
 
